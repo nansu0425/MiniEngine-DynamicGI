@@ -1,7 +1,6 @@
 #include "Model/DynamicGI/ProbeRayHit.hlsli"
 #include "Model/DynamicGI/ProbeGuide.hlsli"
-#include "Model/DynamicGI/ProbeWeighting.hlsli"
-#include "Model/DynamicGI/HitLighting.hlsli"
+#include "Model/DynamicGI/HitReflection.hlsli"
 #include "Model/DynamicGI/ProbeEmissiveSamples.hlsli"
 
 cbuffer Constants : register(b0)
@@ -53,16 +52,12 @@ ProbeRaySample TraceProbeRay(ProbePositions positions, float3 origin, float3 dir
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -direction);
     const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
     const ProbeVolume volume = MakeProbeVolume(positions, ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
-    const ProbeLookupSurface lookupSurface = MakeProbeLookupSurface(surface.position, surface.geometryNormal, surface.shadingNormal);
-    const float3 irradiance = InterpolatesTrilinearly(Weighting) ?
-        SampleIrradianceProbes(ProbesIrradiance, LinearClamp, Rays.grid, surface.position, surface.shadingNormal) :
-        SampleWeightedIrradianceProbes(Weighting, volume, LinearClamp, lookupSurface);
-    const float3 indirectRadiance = kPi * EvaluateGltfDiffuseLobeForIrradiance(brdf) * irradiance;
-    const float3 directRadiance = GetHitDirectRadiance(surface, brdf, Lights, ShadowMap, ShadowMapSampler);
+    const ProbeIrradianceLookup probes = MakeProbeIrradianceLookup(Weighting, volume, LinearClamp);
+    const float3 reflectedRadiance = GetHitReflectedRadiance(surface, brdf, Lights, ShadowMap, ShadowMapSampler, probes);
 
     const float3 emissiveRadiance = HasEmissiveSamples(EmissiveSampling) ? 0.0 : surface.emissive;
 
-    sample.radiance = emissiveRadiance + directRadiance + indirectRadiance;
+    sample.radiance = emissiveRadiance + reflectedRadiance;
     return sample;
 }
 

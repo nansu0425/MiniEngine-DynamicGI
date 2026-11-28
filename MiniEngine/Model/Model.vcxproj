@@ -167,6 +167,7 @@
     <None Include="Raytracing\EmissiveTriangles.hlsli" />
     <None Include="DynamicGI\ProbeEmissiveSamples.hlsli" />
     <None Include="DynamicGI\HitLighting.hlsli" />
+    <None Include="DynamicGI\HitReflection.hlsli" />
     <None Include="DynamicGI\ProbeRays.hlsli" />
     <None Include="DynamicGI\ProbeGuide.hlsli" />
     <None Include="DynamicGI\ProbeGuideLine.hlsli" />
