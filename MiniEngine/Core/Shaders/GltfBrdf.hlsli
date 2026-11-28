@@ -218,6 +218,18 @@ float GetGltfSpecularDirectionPdf(GltfBrdfInput input, float distribution)
     return distribution / (2.0 * (input.viewCosine + sqrt(alphaSquared + (1.0 - alphaSquared) * input.viewCosine * input.viewCosine)));
 }
 
+GltfBrdfSample SampleGltfSpecularLobe(GltfBrdfInput input, float2 samples)
+{
+    GltfBrdfSample sample;
+    sample.direction = SampleGltfSpecularDirection(input, samples);
+    const float lightCosine = dot(input.normal, sample.direction);
+    float distribution;
+    const float3 f = EvaluateGltfSpecularLobe(input, sample.direction, distribution);
+    const float pdf = GetGltfSpecularDirectionPdf(input, distribution);
+    sample.weight = lightCosine > 0.0 && pdf > 0.0 ? f * (lightCosine / pdf) : 0.0;
+    return sample;
+}
+
 // 다음 방향을 specularProbability로 고른 lobe에서 고른다. specular는 visible normal을 골라 view를 반사하고, diffuse는 cosine-weighted
 // hemisphere다. weight의 pdf는 두 lobe의 pdf를 그 확률로 섞은 것이라, 어느 lobe에서 골랐든 같은 식이다. samples는 [0, 1)의 세 수다.
 GltfBrdfSample SampleGltfBrdfDirection(GltfBrdfInput input, float3 samples)

@@ -71,7 +71,8 @@ namespace Renderer
     void SetIndirectRadiance(const ColorBuffer* radiance);
     void SetProbesIndirectIrradiance(const ColorBuffer* irradiance, const IrradianceProbeGrid& grid);
     void SetScreenIndirectIrradiance(const ColorBuffer* irradiance);
-    enum class ShadingOutput { kLit, kIndirectIrradiance, kIndirectRadiance };
+    void SetIndirectSpecularRadiance(const ColorBuffer* radiance);
+    enum class ShadingOutput { kLit, kIndirectIrradiance, kIndirectRadiance, kIndirectSpecularRadiance };
     void SetShadingOutput(ShadingOutput output);
     void ShadeOpaqueSurfaces(ComputeContext& context, const Math::BaseCamera& camera, const GlobalConstants& globals, const RaytracingScene& scene,
         ColorBuffer& sceneColor);

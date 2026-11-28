@@ -19,6 +19,7 @@ cbuffer Constants : register(b0)
 static const uint kShadingOutputLit = 0;
 static const uint kShadingOutputIndirectIrradiance = 1;
 static const uint kShadingOutputIndirectRadiance = 2;
+static const uint kShadingOutputIndirectSpecularRadiance = 3;
 
 static const uint kIndirectIrradianceNone = 0;
 static const uint kProbesIndirectIrradiance = 1;
@@ -28,6 +29,7 @@ Texture2D<float> ShadowMap : register(t6);
 Texture2D<float3> IndirectRadiance : register(t7);
 Texture2D<float4> ProbesIndirectIrradiance : register(t8);
 Texture2D<float3> ScreenIndirectIrradiance : register(t9);
+Texture2D<float3> IndirectSpecularRadiance : register(t10);
 RWTexture2D<float3> SceneColor : register(u0);
 SamplerComparisonState ShadowMapSampler : register(s0);
 SamplerState LinearClamp : register(s1);
@@ -47,7 +49,8 @@ float3 GetIndirectRadiance(RasterSurface surface, float3 view, uint2 pixel)
         return IndirectRadiance[pixel];
 
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, view);
-    return kPi * EvaluateGltfDiffuseLobeForIrradiance(brdf) * GetIndirectIrradiance(surface, pixel);
+    const float3 diffuseRadiance = kPi * EvaluateGltfDiffuseLobeForIrradiance(brdf) * GetIndirectIrradiance(surface, pixel);
+    return diffuseRadiance + IndirectSpecularRadiance[pixel];
 }
 
 float3 GetLocalLightsRadiance(RasterSurface surface, float3 view)
@@ -60,6 +63,8 @@ float3 GetSceneColor(RasterSurface surface, uint2 pixel)
 {
     if (ShadingOutput == kShadingOutputIndirectIrradiance)
         return GetIndirectIrradiance(surface, pixel);
+    if (ShadingOutput == kShadingOutputIndirectSpecularRadiance)
+        return IndirectSpecularRadiance[pixel];
 
     const float3 view = normalize(ViewerPos - surface.position);
     const float3 indirectRadiance = GetIndirectRadiance(surface, view, pixel);

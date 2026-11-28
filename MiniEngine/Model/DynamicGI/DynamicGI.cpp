@@ -8,6 +8,7 @@
 #include "Model/DynamicGI/ProbeLighting.h"
 #include "Model/DynamicGI/ProbeReadback.h"
 #include "Model/DynamicGI/ProbeVisualization.h"
+#include "Model/DynamicGI/RayTracedSpecular.h"
 #include "Model/DynamicGI/SelectedProbeGuide.h"
 #include "Core/App/UserSettings.h"
 #include "Core/Automation/ControlChannel.h"
@@ -325,7 +326,7 @@ namespace
     constexpr float kMaxInspectLabelScale = 4.0f;
     // Source의 순서이고, user.ini의 저장과 settings 명령이 이 이름으로 읽고 쓴다.
     const char* kSourceNames[] = { "Off", "Path Traced", "Probe" };
-    const char* kViewNames[] = { "Lit", "Indirect Irradiance", "Indirect Radiance" };
+    const char* kViewNames[] = { "Lit", "Indirect Irradiance", "Indirect Radiance", "Indirect Specular" };
     const char* kRaySampleColorNames[] = { "Distance", "Kind", "Contribution" };
     constexpr size_t kNumListedRays = 16;
 
@@ -349,7 +350,8 @@ namespace
         {
             for (int view = 0; view < IM_ARRAYSIZE(kViewNames); ++view)
             {
-                const bool needsProbes = (Renderer::ShadingOutput)view == Renderer::ShadingOutput::kIndirectIrradiance;
+                const bool needsProbes = (Renderer::ShadingOutput)view == Renderer::ShadingOutput::kIndirectIrradiance ||
+                    (Renderer::ShadingOutput)view == Renderer::ShadingOutput::kIndirectSpecularRadiance;
                 const ImGuiSelectableFlags flags = needsProbes && s_Settings.indirect != Source::kProbe ? ImGuiSelectableFlags_Disabled : 0;
                 const bool selected = (int)s_Settings.view == view;
                 if (ImGui::Selectable(kViewNames[view], selected, flags))
@@ -361,7 +363,8 @@ namespace
         }
         ImGui::SetItemTooltip("What the raster writes for the opaque surfaces. Lit adds the emission, the directional light and the indirect light. "
             "Indirect Irradiance shows the probe irradiance from the shading normal, the same way Show Probes does, and needs the Probe source. "
-            "Indirect Radiance shows the indirect light reflected toward the camera only. Without indirect light both views are black.");
+            "Indirect Radiance shows the indirect light reflected toward the camera only. "
+            "Indirect Specular shows the part of it the Ray Traced Specular of the Dynamic GI Volume adds, and needs the Probe source. Without indirect light these views are black.");
     }
 
     const char* kRelocationResultKeys[] = { "not_moved", "back_face_push", "front_face_push", "blocked" };
@@ -888,10 +891,15 @@ namespace
         if (s_Settings.indirect == Source::kPathTraced)
             PathTracedLighting::DescribeWorkload(report.workload);
         else if (FindProbeVolume() != nullptr)
+        {
             ProbeLighting::DescribeWorkload(report.workload);
+            if (FindDynamicGIVolume()->GetSpecular().enabled)
+                RayTracedSpecular::DescribeWorkload(report.workload);
+        }
 
         ProbeLighting::ListResources(report.resources);
         PathTracedLighting::ListResources(report.resources);
+        RayTracedSpecular::ListResources(report.resources);
         SelectedProbeGuide::ListResources(report.resources);
         ProbeContribution::ListResources(report.resources);
         ProbeReadback::ListResources(report.resources);
@@ -1101,6 +1109,7 @@ void DynamicGI::Initialize(void)
 {
     PathTracedLighting::Initialize();
     ProbeLighting::Initialize();
+    RayTracedSpecular::Initialize();
     ProbeVisualization::Initialize();
     ProbeContribution::Initialize();
     ProbeReadback::Initialize();
@@ -1137,6 +1146,7 @@ void DynamicGI::Initialize(void)
     });
     TextureViewer::AddTexture("Probe Screen Irradiance", ProbeLighting::GetScreenIrradiance());
     TextureViewer::AddTexture("Path Traced Indirect Radiance", PathTracedLighting::GetIndirectRadiance());
+    TextureViewer::AddTexture("Ray Traced Specular Radiance", RayTracedSpecular::GetSpecularRadiance());
 
     SceneEditor::RegisterComponentDetails<DynamicGIVolumeComponent>(ShowDynamicGIVolumeDetails);
     UserSettings::Register(kDebugPanelName, SaveSettings, LoadSettings);
@@ -1175,6 +1185,7 @@ void DynamicGI::Shutdown(void)
     SelectedProbeGuide::Shutdown();
     ProbeReadback::Shutdown();
     ProbeContribution::Shutdown();
+    RayTracedSpecular::Shutdown();
     ProbeLighting::Shutdown();
     PathTracedLighting::Shutdown();
 }
@@ -1190,6 +1201,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
     ColorBuffer* indirectRadiance = nullptr;
     ColorBuffer* probesIndirectIrradiance = nullptr;
     ColorBuffer* screenIndirectIrradiance = nullptr;
+    ColorBuffer* indirectSpecularRadiance = nullptr;
     s_Scene = &inputs.scene;
     if (FindDynamicGIVolume() == nullptr)
         ProbeLighting::Reset();
@@ -1217,12 +1229,20 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             }
             else
                 probesIndirectIrradiance = &ProbeLighting::GetProbes().irradiance;
+            const RayTracedSpecular::Settings& specular = FindDynamicGIVolume()->GetSpecular();
+            if (specular.enabled)
+            {
+                RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
+                indirectSpecularRadiance = &RayTracedSpecular::GetSpecularRadiance();
+                context.TransitionResource(*indirectSpecularRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            }
             context.TransitionResource(ProbeLighting::GetProbes().irradiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
     }
     Renderer::SetIndirectRadiance(indirectRadiance);
     Renderer::SetProbesIndirectIrradiance(probesIndirectIrradiance, ProbeLighting::GetProbes().grid);
     Renderer::SetScreenIndirectIrradiance(screenIndirectIrradiance);
+    Renderer::SetIndirectSpecularRadiance(indirectSpecularRadiance);
     Renderer::SetShadingOutput(s_Settings.view);
 }
 

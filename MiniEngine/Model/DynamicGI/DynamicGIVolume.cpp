@@ -28,6 +28,7 @@ namespace
     constexpr float kMaxProbeOffset = 0.5f;
     constexpr float kMinPushScale = 1.0f;
     constexpr float kMaxPushScale = 2.0f;
+    constexpr uint32_t kMaxSpecularRaysPerPixel = 256;
 
     const char* kVisibilityNames[] = { "None", "Shadow Ray", "Chebyshev" };
     const char* kFacingNormalNames[] = { "Geometry", "Shading" };
@@ -66,6 +67,12 @@ namespace
         relocation.maxPushScale = std::max(kMinPushScale, std::min(relocation.maxPushScale, kMaxPushScale));
         relocation.minPushScale = std::max(kMinPushScale, std::min(relocation.minPushScale, relocation.maxPushScale));
         relocation.minFrontFaceDistance = std::max(0.0f, std::min(relocation.minFrontFaceDistance, kMaxProbeOffset));
+        return settings;
+    }
+
+    RayTracedSpecular::Settings ClampSettings(RayTracedSpecular::Settings settings)
+    {
+        settings.samplesPerFrame = std::max(1u, std::min(settings.samplesPerFrame, kMaxSpecularRaysPerPixel));
         return settings;
     }
 
@@ -200,13 +207,27 @@ namespace
             "as a fraction of the shortest probe spacing. A closer probe moves straight away from that face until it is this far, "
             "or halfway to what lies behind it if that is nearer. A probe the move would take beyond Max Probe Offset stays. 0 moves none.");
     }
+
+    void ShowSpecularSettings(RayTracedSpecular::Settings& specular)
+    {
+        ImGui::Checkbox("Ray Traced Specular", &specular.enabled);
+        ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from rays traced from each pixel every frame "
+            "while the Indirect of the Dynamic GI Debug panel is Probe. The probes give the diffuse lobe and the points the rays hit. "
+            "Nothing is accumulated or denoised.");
+        ImGui::BeginDisabled(!specular.enabled);
+        const uint32_t step = 1;
+        ImGui::InputScalar("Specular Rays per Pixel", ImGuiDataType_U32, &specular.samplesPerFrame, &step);
+        ImGui::SetItemTooltip("Rays each pixel traces every frame. Their mean is the specular light of the frame.");
+        ImGui::EndDisabled();
+    }
 }
 
 DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox()> findModelBounds)
     : Component({ "Position", "Size", "Probes X", "Probes Y", "Probes Z", "Rays per Probe", "Guided Rays per Probe", "Emissive Samples per Probe", "Hysteresis", "Limit Spikes", "Spike Limit Sigmas", "Spike Limit Floor", "Random Ray Rotation", "Distance Sharpness",
         "Distance Texels per Side", "Back Face Distance Scale", "Visibility", "Self Shadow Bias", "Chebyshev Exponent",
         "Weight Crush Threshold", "Facing Weight", "Min Facing Weight", "Facing Normal", "Probe Classification", "Max Back Face Ratio",
-        "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance" }),
+        "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
+        "Ray Traced Specular", "Specular Rays per Pixel" }),
     m_FindModelBounds(std::move(findModelBounds))
 {
 }
@@ -215,6 +236,11 @@ void DynamicGIVolumeComponent::SetVolume(const ProbeLighting::Volume& volume)
 {
     m_Volume.bounds = MakeBounds(volume.bounds.GetCenter(), volume.bounds.GetDimensions());
     m_Volume.settings = ClampSettings(volume.settings);
+}
+
+void DynamicGIVolumeComponent::SetSpecular(const RayTracedSpecular::Settings& specular)
+{
+    m_Specular = ClampSettings(specular);
 }
 
 void DynamicGIVolumeComponent::FitToModel()
@@ -258,6 +284,9 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Back Face Push Max Scale"] = MeasurementConditions::FormatFloat(probe.relocation.maxPushScale);
     values["Back Face Push Min Scale"] = MeasurementConditions::FormatFloat(probe.relocation.minPushScale);
     values["Min Front Face Distance"] = MeasurementConditions::FormatFloat(probe.relocation.minFrontFaceDistance);
+
+    values["Ray Traced Specular"] = SettingValues::FormatFlag(m_Specular.enabled);
+    values["Specular Rays per Pixel"] = std::to_string(m_Specular.samplesPerFrame);
 }
 
 void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
@@ -300,6 +329,11 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadFloat(values, "Min Front Face Distance", probe.relocation.minFrontFaceDistance);
 
     SetVolume({ MakeBounds(center, size), probe });
+
+    RayTracedSpecular::Settings specular;
+    SettingValues::ReadFlag(values, "Ray Traced Specular", specular.enabled);
+    SettingValues::ReadUInt(values, "Specular Rays per Pixel", specular.samplesPerFrame);
+    SetSpecular(specular);
 }
 
 Vector3 DynamicGIVolumeIcon::GetPosition() const
@@ -359,6 +393,11 @@ void ShowDynamicGIVolumeDetails(DynamicGIVolumeComponent& volume)
     ImGui::SeparatorText("Probe Relocation");
     ShowRelocationSettings(edited.settings.relocation);
     volume.SetVolume(edited);
+
+    RayTracedSpecular::Settings specular = volume.GetSpecular();
+    ImGui::SeparatorText("Specular");
+    ShowSpecularSettings(specular);
+    volume.SetSpecular(specular);
 }
 
 void DrawSelectedDynamicGIVolume(GraphicsContext& context, const Camera& camera)

@@ -3,6 +3,7 @@
 #include "Core/Editor/SceneEditor.h"
 #include "Core/Scene/Scene.h"
 #include "Model/DynamicGI/ProbeLighting.h"
+#include "Model/DynamicGI/RayTracedSpecular.h"
 
 #include <functional>
 
@@ -17,6 +18,8 @@ public:
 
     const ProbeLighting::Volume& GetVolume() const { return m_Volume; }
     void SetVolume(const ProbeLighting::Volume& volume);
+    const RayTracedSpecular::Settings& GetSpecular() const { return m_Specular; }
+    void SetSpecular(const RayTracedSpecular::Settings& specular);
     void FitToModel();
 
     virtual void SaveSettings(IniFile::Values& values) const override;
@@ -25,6 +28,7 @@ public:
 private:
     std::function<Math::AxisAlignedBox()> m_FindModelBounds;
     ProbeLighting::Volume m_Volume;
+    RayTracedSpecular::Settings m_Specular;
 };
 
 class DynamicGIVolumeIcon : public SceneEditor::IconComponent

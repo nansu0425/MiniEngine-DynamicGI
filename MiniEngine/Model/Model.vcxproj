@@ -110,6 +110,7 @@
     <ClInclude Include="Renderer\IrradianceProbeGrid.h" />
     <ClInclude Include="Lights\SceneLights.h" />
     <ClInclude Include="DynamicGI\PathTracedLighting.h" />
+    <ClInclude Include="DynamicGI\RayTracedSpecular.h" />
     <ClInclude Include="Renderer\Renderer.h" />
     <ClInclude Include="Sponza\SponzaRenderer.h" />
     <ClInclude Include="Loader\TextureConvert.h" />
@@ -140,6 +141,7 @@
     <ClCompile Include="DynamicGI\DynamicGIVolumeBox.cpp" />
     <ClCompile Include="DynamicGI\GIProfiler.cpp" />
     <ClCompile Include="DynamicGI\PathTracedLighting.cpp" />
+    <ClCompile Include="DynamicGI\RayTracedSpecular.cpp" />
     <ClCompile Include="DynamicGI\ProbeContribution.cpp" />
     <ClCompile Include="DynamicGI\SelectedProbeGuide.cpp" />
     <ClCompile Include="DynamicGI\ProbeLighting.cpp" />
@@ -287,6 +289,9 @@
       <ShaderModel>6.5</ShaderModel>
     </FxCompile>
     <FxCompile Include="DynamicGI\PathTracedIndirectCS.hlsl">
+      <ShaderModel>6.5</ShaderModel>
+    </FxCompile>
+    <FxCompile Include="DynamicGI\RayTracedSpecularCS.hlsl">
       <ShaderModel>6.5</ShaderModel>
     </FxCompile>
     <FxCompile Include="DynamicGI\ProbeTraceCS.hlsl">

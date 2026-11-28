@@ -83,6 +83,7 @@ namespace Renderer
     const ColorBuffer* s_ProbesIndirectIrradiance = nullptr;
     IrradianceProbeGrid s_ProbesIndirectIrradianceGrid = {};
     const ColorBuffer* s_ScreenIndirectIrradiance = nullptr;
+    const ColorBuffer* s_IndirectSpecularRadiance = nullptr;
     Renderer::ShadingOutput s_ShadingOutput = Renderer::ShadingOutput::kLit;
 }
 
@@ -113,7 +114,7 @@ namespace
     RootSignature s_OpaqueShadingRootSig;
     ComputePSO s_OpaqueShadingPSO(L"Renderer: Opaque Shading PSO");
 
-    const uint32_t kNumOpaqueShadingInputs = kNumGBufferTargets + 4;
+    const uint32_t kNumOpaqueShadingInputs = kNumGBufferTargets + 5;
     SceneHeapTable s_OpaqueShadingInputs;
     SceneHeapTable s_OpaqueShadingOutput;
 
@@ -372,6 +373,13 @@ void Renderer::SetScreenIndirectIrradiance(const ColorBuffer* irradiance)
     s_ScreenIndirectIrradiance = irradiance;
 }
 
+void Renderer::SetIndirectSpecularRadiance(const ColorBuffer* radiance)
+{
+    if (radiance != s_IndirectSpecularRadiance)
+        g_CommandManager.IdleGPU();
+    s_IndirectSpecularRadiance = radiance;
+}
+
 void Renderer::SetShadingOutput(ShadingOutput output)
 {
     s_ShadingOutput = output;
@@ -576,6 +584,7 @@ void Renderer::ShadeOpaqueSurfaces(ComputeContext& context, const BaseCamera& ca
     PointToOptionalInput(kNumGBufferTargets + 1, s_IndirectRadiance);
     PointToOptionalInput(kNumGBufferTargets + 2, s_ProbesIndirectIrradiance);
     PointToOptionalInput(kNumGBufferTargets + 3, s_ScreenIndirectIrradiance);
+    PointToOptionalInput(kNumGBufferTargets + 4, s_IndirectSpecularRadiance);
     context.TransitionResource(sceneColor, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     s_OpaqueShadingOutput.PointTo(0, sceneColor, sceneColor.GetUAV());
 
