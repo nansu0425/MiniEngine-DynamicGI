@@ -146,9 +146,7 @@ float3 EvaluateGltfDiffuseLobeForIrradiance(GltfBrdfInput input)
     return input.diffuseFactor * (1.0 - GetAverageDielectricSpecularAlbedo(input.alpha));
 }
 
-// light 쪽에서 와서 view 쪽으로 반사하는 빛의 f. light는 단위 vector이고, normal 아래에서 오는 light는 0이다.
-// distribution은 그 방향의 D다. 다음 방향의 pdf가 같은 값을 쓴다.
-float3 EvaluateGltfBrdf(GltfBrdfInput input, float3 light, out float distribution)
+float3 EvaluateGltfSpecularLobe(GltfBrdfInput input, float3 light, out float distribution)
 {
     distribution = 0.0;
     const float lightCosine = dot(input.normal, light);
@@ -157,9 +155,14 @@ float3 EvaluateGltfBrdf(GltfBrdfInput input, float3 light, out float distributio
     const float3 halfway = input.view + light;
     const float viewHalfCosine = saturate(dot(input.view, halfway) * rsqrt(dot(halfway, halfway)));
     distribution = GetMicrofacetDistribution(input.normal, halfway, input.alpha);
-    const float3 specular = GetSchlickFresnel(input.specularF0, viewHalfCosine) *
-        (distribution * GetVisibility(input.viewCosine, lightCosine, input.alpha));
-    return specular + EvaluateGltfDiffuseLobe(input, light);
+    return GetSchlickFresnel(input.specularF0, viewHalfCosine) * (distribution * GetVisibility(input.viewCosine, lightCosine, input.alpha));
+}
+
+// light 쪽에서 와서 view 쪽으로 반사하는 빛의 f. light는 단위 vector이고, normal 아래에서 오는 light는 0이다.
+// distribution은 그 방향의 D다. 다음 방향의 pdf가 같은 값을 쓴다.
+float3 EvaluateGltfBrdf(GltfBrdfInput input, float3 light, out float distribution)
+{
+    return EvaluateGltfSpecularLobe(input, light, distribution) + EvaluateGltfDiffuseLobe(input, light);
 }
 
 float3 EvaluateGltfBrdf(GltfBrdfInput input, float3 light)
@@ -199,31 +202,36 @@ struct GltfBrdfSample
     float3 weight;
 };
 
+float3 SampleGltfSpecularDirection(GltfBrdfInput input, float2 samples)
+{
+    float3 tangent, bitangent;
+    GetOrthoVectors(input.normal, tangent, bitangent);
+    const float3 localView = float3(dot(input.view, tangent), dot(input.view, bitangent), input.viewCosine);
+    const float3 localLight = reflect(-localView, SampleVisibleMicrofacetNormal(input.alpha, localView, samples));
+    return normalize(tangent * localLight.x + bitangent * localLight.y + input.normal * localLight.z);
+}
+
+// visible normal을 고르고 반사한 방향의 pdf는 G1(v) D / (4 μ_o) = D / (2 (μ_o + sqrt(α² + (1 − α²) μ_o²)))다.
+float GetGltfSpecularDirectionPdf(GltfBrdfInput input, float distribution)
+{
+    const float alphaSquared = input.alpha * input.alpha;
+    return distribution / (2.0 * (input.viewCosine + sqrt(alphaSquared + (1.0 - alphaSquared) * input.viewCosine * input.viewCosine)));
+}
+
 // 다음 방향을 specularProbability로 고른 lobe에서 고른다. specular는 visible normal을 골라 view를 반사하고, diffuse는 cosine-weighted
 // hemisphere다. weight의 pdf는 두 lobe의 pdf를 그 확률로 섞은 것이라, 어느 lobe에서 골랐든 같은 식이다. samples는 [0, 1)의 세 수다.
 GltfBrdfSample SampleGltfBrdfDirection(GltfBrdfInput input, float3 samples)
 {
     GltfBrdfSample sample;
     if (samples.x < input.specularProbability)
-    {
-        float3 tangent, bitangent;
-        GetOrthoVectors(input.normal, tangent, bitangent);
-        const float3 localView = float3(dot(input.view, tangent), dot(input.view, bitangent), input.viewCosine);
-        const float3 localLight = reflect(-localView, SampleVisibleMicrofacetNormal(input.alpha, localView, samples.yz));
-        sample.direction = normalize(tangent * localLight.x + bitangent * localLight.y + input.normal * localLight.z);
-    }
+        sample.direction = SampleGltfSpecularDirection(input, samples.yz);
     else
-    {
         sample.direction = SampleLambertDirection(input.normal, samples.yz);
-    }
 
     const float lightCosine = dot(input.normal, sample.direction);
     float distribution;
     const float3 f = EvaluateGltfBrdf(input, sample.direction, distribution);
-    // visible normal을 고르고 반사한 방향의 pdf는 G1(v) D / (4 μ_o) = D / (2 (μ_o + sqrt(α² + (1 − α²) μ_o²)))다.
-    const float alphaSquared = input.alpha * input.alpha;
-    const float specularPdf = distribution /
-        (2.0 * (input.viewCosine + sqrt(alphaSquared + (1.0 - alphaSquared) * input.viewCosine * input.viewCosine)));
+    const float specularPdf = GetGltfSpecularDirectionPdf(input, distribution);
     const float pdf = input.specularProbability * specularPdf + (1.0 - input.specularProbability) * lightCosine * kInversePi;
     sample.weight = lightCosine > 0.0 ? f * (lightCosine / pdf) : 0.0;
     return sample;
