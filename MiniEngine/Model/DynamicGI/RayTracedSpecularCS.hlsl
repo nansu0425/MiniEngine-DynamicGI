@@ -4,6 +4,7 @@
 #include "Model/Raytracing/SurfaceRay.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/Random.hlsli"
+#include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
 cbuffer Constants : register(b0)
 {
@@ -16,6 +17,7 @@ cbuffer Constants : register(b0)
     uint DistanceTexelsPerSide;
     ProbeWeighting Weighting;
     IrradianceProbeGrid Grid;
+    SpecularRoughnessThresholds RoughnessThresholds;
 };
 
 Texture2D<float4> ProbesIrradiance : register(t6);
@@ -54,7 +56,7 @@ void main(uint2 DTid : SV_DispatchThreadID)
         return;
 
     RasterSurface surface;
-    if (!LoadGBuffer(DTid, surface))
+    if (!LoadGBuffer(DTid, surface) || UsesOnlyProbeSpecular(RoughnessThresholds, surface.roughness))
     {
         SpecularRadiance[DTid] = 0.0;
         return;

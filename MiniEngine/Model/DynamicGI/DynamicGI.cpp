@@ -1201,7 +1201,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
     ColorBuffer* indirectRadiance = nullptr;
     ColorBuffer* probesIndirectIrradiance = nullptr;
     ColorBuffer* screenIndirectIrradiance = nullptr;
-    ColorBuffer* indirectSpecularRadiance = nullptr;
+    Renderer::IndirectSpecular indirectSpecular;
     s_Scene = &inputs.scene;
     if (FindDynamicGIVolume() == nullptr)
         ProbeLighting::Reset();
@@ -1233,8 +1233,9 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             if (specular.enabled)
             {
                 RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
-                indirectSpecularRadiance = &RayTracedSpecular::GetSpecularRadiance();
-                context.TransitionResource(*indirectSpecularRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                ColorBuffer& specularRadiance = RayTracedSpecular::GetSpecularRadiance();
+                context.TransitionResource(specularRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                indirectSpecular = { &specularRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
             }
             context.TransitionResource(ProbeLighting::GetProbes().irradiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
@@ -1242,7 +1243,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
     Renderer::SetIndirectRadiance(indirectRadiance);
     Renderer::SetProbesIndirectIrradiance(probesIndirectIrradiance, ProbeLighting::GetProbes().grid);
     Renderer::SetScreenIndirectIrradiance(screenIndirectIrradiance);
-    Renderer::SetIndirectSpecularRadiance(indirectSpecularRadiance);
+    Renderer::SetIndirectSpecular(indirectSpecular);
     Renderer::SetShadingOutput(s_Settings.view);
 }
 

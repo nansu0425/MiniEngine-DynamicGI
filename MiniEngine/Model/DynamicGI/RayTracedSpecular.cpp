@@ -44,6 +44,8 @@ namespace
         uint32_t distanceTexelsPerSide;
         ProbeWeighting::Constants weighting;
         IrradianceProbeGrid grid;
+        float traceBelowRoughness;
+        float probeAboveRoughness;
     };
 
     void FitSpecularRadianceTo(uint32_t width, uint32_t height)
@@ -97,6 +99,8 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     constants.distanceTexelsPerSide = probes.distanceTexelsPerSide;
     constants.weighting = ProbeWeighting::DescribeConstants(weighting);
     constants.grid = probes.grid;
+    constants.traceBelowRoughness = settings.traceBelowRoughness;
+    constants.probeAboveRoughness = settings.probeAboveRoughness;
     s_SamplesPerPixelOfLastFrame = settings.samplesPerFrame;
 
     for (uint32_t i = 0; i < kNumGBufferTargets; ++i)

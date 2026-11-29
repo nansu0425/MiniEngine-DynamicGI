@@ -446,6 +446,7 @@
     <None Include="Shaders\Random.hlsli" />
     <None Include="Shaders\LambertBrdf.hlsli" />
     <None Include="Shaders\GltfBrdf.hlsli" />
+    <None Include="Shaders\SpecularRoughnessThresholds.hlsli" />
     <None Include="Shaders\GltfBrdfTables.hlsli" />
     <None Include="Shaders\SurfaceShading.hlsli" />
     <None Include="Shaders\NormalTexture.hlsli" />

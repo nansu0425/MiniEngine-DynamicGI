@@ -13,6 +13,8 @@ namespace RayTracedSpecular
     {
         bool enabled = false;
         uint32_t samplesPerFrame = 1;
+        float traceBelowRoughness = 0.4f;
+        float probeAboveRoughness = 0.6f;
     };
 
     void Initialize(void);

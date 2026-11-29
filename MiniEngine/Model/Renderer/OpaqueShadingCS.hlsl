@@ -3,6 +3,7 @@
 #include "Core/Shaders/IrradianceProbes.hlsli"
 #include "Core/Shaders/SceneLights.hlsli"
 #include "Model/Raytracing/LocalLightReflection.hlsli"
+#include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
 cbuffer Constants : register(b0)
 {
@@ -12,8 +13,10 @@ cbuffer Constants : register(b0)
     uint Height;
     uint IndirectIrradianceSource;
     uint ShadingOutput;
+    uint HasIndirectSpecular;
     SceneLights Lights;
     IrradianceProbeGrid Probes;
+    SpecularRoughnessThresholds IndirectSpecularThresholds;
 }
 
 static const uint kShadingOutputLit = 0;
@@ -43,14 +46,23 @@ float3 GetIndirectIrradiance(RasterSurface surface, uint2 pixel)
     return 0.0;
 }
 
+float3 GetIndirectSpecularRadiance(RasterSurface surface, GltfBrdfInput brdf, float3 irradiance, uint2 pixel)
+{
+    if (!HasIndirectSpecular)
+        return 0.0;
+    const float3 probeRadiance = GetGltfSpecularAlbedo(brdf) * irradiance;
+    return lerp(IndirectSpecularRadiance[pixel], probeRadiance, GetProbeSpecularWeight(IndirectSpecularThresholds, surface.roughness));
+}
+
 float3 GetIndirectRadiance(RasterSurface surface, float3 view, uint2 pixel)
 {
     if (IndirectIrradianceSource == kIndirectIrradianceNone)
         return IndirectRadiance[pixel];
 
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, view);
-    const float3 diffuseRadiance = kPi * EvaluateGltfDiffuseLobeForIrradiance(brdf) * GetIndirectIrradiance(surface, pixel);
-    return diffuseRadiance + IndirectSpecularRadiance[pixel];
+    const float3 irradiance = GetIndirectIrradiance(surface, pixel);
+    const float3 diffuseRadiance = kPi * EvaluateGltfDiffuseLobeForIrradiance(brdf) * irradiance;
+    return diffuseRadiance + GetIndirectSpecularRadiance(surface, brdf, irradiance, pixel);
 }
 
 float3 GetLocalLightsRadiance(RasterSurface surface, float3 view)
@@ -63,10 +75,13 @@ float3 GetSceneColor(RasterSurface surface, uint2 pixel)
 {
     if (ShadingOutput == kShadingOutputIndirectIrradiance)
         return GetIndirectIrradiance(surface, pixel);
-    if (ShadingOutput == kShadingOutputIndirectSpecularRadiance)
-        return IndirectSpecularRadiance[pixel];
 
     const float3 view = normalize(ViewerPos - surface.position);
+    if (ShadingOutput == kShadingOutputIndirectSpecularRadiance)
+    {
+        const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, view);
+        return GetIndirectSpecularRadiance(surface, brdf, GetIndirectIrradiance(surface, pixel), pixel);
+    }
     const float3 indirectRadiance = GetIndirectRadiance(surface, view, pixel);
     if (ShadingOutput == kShadingOutputIndirectRadiance)
         return indirectRadiance;
