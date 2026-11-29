@@ -74,6 +74,12 @@ namespace
         float probeAboveRoughness;
     };
 
+    __declspec(align(16)) struct SameSurfaceThresholds
+    {
+        float maxPlaneDistance;
+        float minNormalCosine;
+    };
+
     __declspec(align(16)) struct AccumulationConstants
     {
         Matrix4 viewProj;
@@ -81,8 +87,7 @@ namespace
         CameraRays historyRays;
         float traceBelowRoughness;
         float probeAboveRoughness;
-        float historyMaxPlaneDistance;
-        float historyMinNormalCosine;
+        SameSurfaceThresholds historySameSurfaceThresholds;
         XMFLOAT3 viewerPos;
         uint32_t width;
         uint32_t height;
@@ -244,8 +249,7 @@ void RayTracedSpecular::Accumulate(ComputeContext& context, const Settings& sett
     constants.historyRays = s_HistoryCamera.rays;
     constants.traceBelowRoughness = settings.traceBelowRoughness;
     constants.probeAboveRoughness = settings.probeAboveRoughness;
-    constants.historyMaxPlaneDistance = settings.historyMaxPlaneDistance;
-    constants.historyMinNormalCosine = settings.historyMinNormalCosine;
+    constants.historySameSurfaceThresholds = { settings.historyMaxPlaneDistance, settings.historyMinNormalCosine };
     XMStoreFloat3(&constants.viewerPos, inputs.camera.GetPosition());
     constants.width = width;
     constants.height = height;

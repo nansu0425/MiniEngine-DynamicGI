@@ -1,6 +1,7 @@
 #include "Model/Renderer/GBufferTextures.hlsli"
 #include "Model/Raytracing/CameraRays.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
+#include "Model/DynamicGI/SameSurface.hlsli"
 
 cbuffer Constants : register(b0)
 {
@@ -8,8 +9,7 @@ cbuffer Constants : register(b0)
     float4x4 HistoryViewProj;
     CameraRays HistoryRays;
     SpecularRoughnessThresholds RoughnessThresholds;
-    float HistoryMaxPlaneDistance;
-    float HistoryMinNormalCosine;
+    SameSurfaceThresholds HistorySameSurfaceThresholds;
     float3 ViewerPos;
     uint Width;
     uint Height;
@@ -48,12 +48,13 @@ float3 GetHistoryPosition(int2 texel, float cameraDistance)
     return ray.Origin + cameraDistance * ray.Direction;
 }
 
-bool SeesSameSurface(RasterSurface surface, float cameraDistance, int2 texel)
+bool SeesSameSurface(SurfaceGeometry surface, float cameraDistance, int2 texel)
 {
     const float4 geometry = GeometryHistory[texel];
-    const float3 historyPosition = GetHistoryPosition(texel, geometry.w);
-    return abs(dot(surface.geometryNormal, historyPosition - surface.position)) < HistoryMaxPlaneDistance * cameraDistance &&
-        dot(surface.geometryNormal, geometry.xyz) > HistoryMinNormalCosine;
+    SurfaceGeometry history;
+    history.position = GetHistoryPosition(texel, geometry.w);
+    history.geometryNormal = geometry.xyz;
+    return IsSameSurface(HistorySameSurfaceThresholds, surface, cameraDistance, history);
 }
 
 float4 ReprojectHistory(RasterSurface surface, uint2 pixel)
@@ -70,6 +71,9 @@ float4 ReprojectHistory(RasterSurface surface, uint2 pixel)
     const float2 firstTexel = floor(historyPixel);
     const float2 fraction = historyPixel - firstTexel;
     const float cameraDistance = distance(surface.position, ViewerPos);
+    SurfaceGeometry surfaceGeometry;
+    surfaceGeometry.position = surface.position;
+    surfaceGeometry.geometryNormal = surface.geometryNormal;
 
     float4 sum = 0.0;
     float weightSum = 0.0;
@@ -81,7 +85,7 @@ float4 ReprojectHistory(RasterSurface surface, uint2 pixel)
         if (any(texel < 0) || texel.x >= (int)Width || texel.y >= (int)Height)
             continue;
         const float4 history = DemodulatedRadianceHistory[texel];
-        if (history.a <= 0.0 || !SeesSameSurface(surface, cameraDistance, texel))
+        if (history.a <= 0.0 || !SeesSameSurface(surfaceGeometry, cameraDistance, texel))
             continue;
         const float2 axisWeights = lerp(1.0 - fraction, fraction, float2(offset));
         const float weight = axisWeights.x * axisWeights.y;
