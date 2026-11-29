@@ -15,15 +15,27 @@ namespace RayTracedSpecular
         uint32_t samplesPerFrame = 1;
         float traceBelowRoughness = 0.4f;
         float probeAboveRoughness = 0.6f;
+        uint32_t maxAccumulatedFrames = 16;
+        float historyMaxPlaneDistance = 0.01f;
+        float historyMinNormalCosine = 0.9f;
     };
+
+    const uint32_t kNumHistories = 2;
 
     void Initialize(void);
     void Shutdown(void);
 
+    void Reset(void);
+    uint32_t GetHistoryClears(void);
+
     void Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes, const ProbeWeighting::Settings& weighting,
         const GIFrameInputs& inputs, uint32_t width, uint32_t height);
+    void Accumulate(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
     ColorBuffer& GetDemodulatedSpecularRadiance(void);
+    ColorBuffer& GetAccumulatedDemodulatedSpecularRadiance(void);
+    ColorBuffer& GetDemodulatedRadianceHistory(uint32_t index);
+    ColorBuffer& GetGeometryHistory(uint32_t index);
 
     void ListResources(std::vector<GIProfiling::Resource>& resources);
     void DescribeWorkload(GIProfiling::Workload& workload);

@@ -24,6 +24,7 @@
 
 #include <imgui.h>
 #include <algorithm>
+#include <format>
 #include <numeric>
 #include <optional>
 #include <sstream>
@@ -861,6 +862,8 @@ namespace
                 .Integer("samples", progress.samples)
                 .Integer("target", s_Settings.pathTraced.targetSamples)
                 .Integer("resets", progress.resets))
+            .Object("specular", ControlChannel::Fields()
+                .Integer("resets", RayTracedSpecular::GetHistoryClears()))
             .Object("probe", ControlChannel::Fields()
                 .Flag("volume", FindDynamicGIVolume() != nullptr)
                 .Flag("paused", s_Settings.pauseProbeUpdates)
@@ -1147,6 +1150,12 @@ void DynamicGI::Initialize(void)
     TextureViewer::AddTexture("Probe Screen Irradiance", ProbeLighting::GetScreenIrradiance());
     TextureViewer::AddTexture("Path Traced Indirect Radiance", PathTracedLighting::GetIndirectRadiance());
     TextureViewer::AddTexture("Ray Traced Specular Demodulated Radiance", RayTracedSpecular::GetDemodulatedSpecularRadiance());
+    TextureViewer::AddTexture("Ray Traced Specular Accumulated Demodulated Radiance", RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance());
+    for (uint32_t i = 0; i < RayTracedSpecular::kNumHistories; ++i)
+    {
+        TextureViewer::AddTexture(std::format("Ray Traced Specular Demodulated Radiance History {}", i), RayTracedSpecular::GetDemodulatedRadianceHistory(i));
+        TextureViewer::AddTexture(std::format("Ray Traced Specular Geometry History {}", i), RayTracedSpecular::GetGeometryHistory(i));
+    }
 
     SceneEditor::RegisterComponentDetails<DynamicGIVolumeComponent>(ShowDynamicGIVolumeDetails);
     UserSettings::Register(kDebugPanelName, SaveSettings, LoadSettings);
@@ -1194,6 +1203,7 @@ void DynamicGI::Reset(void)
 {
     PathTracedLighting::Reset();
     ProbeLighting::Reset();
+    RayTracedSpecular::Reset();
 }
 
 void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uint32_t width, uint32_t height)
@@ -1233,9 +1243,10 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             if (specular.enabled)
             {
                 RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
-                ColorBuffer& demodulatedRadiance = RayTracedSpecular::GetDemodulatedSpecularRadiance();
-                context.TransitionResource(demodulatedRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                indirectSpecular = { &demodulatedRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
+                RayTracedSpecular::Accumulate(context, specular, inputs, width, height);
+                ColorBuffer& accumulatedDemodulatedRadiance = RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance();
+                context.TransitionResource(accumulatedDemodulatedRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                indirectSpecular = { &accumulatedDemodulatedRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
             }
             context.TransitionResource(ProbeLighting::GetProbes().irradiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }

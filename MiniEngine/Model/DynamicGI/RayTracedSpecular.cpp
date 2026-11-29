@@ -1,6 +1,8 @@
 #include "Model/DynamicGI/RayTracedSpecular.h"
 #include "Model/DynamicGI/GILights.h"
 #include "Core/Camera/Camera.h"
+#include "Core/Display/Display.h"
+#include "Model/Raytracing/CameraRays.h"
 #include "Model/Raytracing/RaytracingScene.h"
 #include "Model/Raytracing/SceneHeapTable.h"
 #include "Core/Graphics/GraphicsCore.h"
@@ -12,6 +14,7 @@
 #include "Core/Graphics/GraphicsCommon.h"
 
 #include "Output/Model/CompiledShaders/RayTracedSpecularCS.h"
+#include "Output/Model/CompiledShaders/RayTracedSpecularAccumulationCS.h"
 
 #include <format>
 
@@ -26,12 +29,35 @@ namespace
     const wchar_t kTraceScope[] = L"Ray Traced Specular";
     ComputePSO s_TracePSO(kTraceScope);
 
+    enum AccumulationRootParameter { kAccumulationConstants, kAccumulationInputs, kAccumulationOutputs, kNumAccumulationRootParameters };
+    const uint32_t kNumAccumulationInputs = kNumGBufferTargets + 3;
+    const uint32_t kNumAccumulationOutputs = 3;
+    RootSignature s_AccumulationRootSignature;
+    const wchar_t kAccumulationScope[] = L"Ray Traced Specular Accumulation";
+    ComputePSO s_AccumulationPSO(kAccumulationScope);
+
     SceneHeapTable s_Inputs;
     SceneHeapTable s_Outputs;
     ColorBuffer s_DemodulatedSpecularRadiance;
+    ColorBuffer s_AccumulatedDemodulatedSpecularRadiance;
+    ColorBuffer s_DemodulatedRadianceHistories[RayTracedSpecular::kNumHistories];
+    ColorBuffer s_GeometryHistories[RayTracedSpecular::kNumHistories];
 
     uint32_t s_Frame = 0;
     uint32_t s_SamplesPerPixelOfLastFrame = 0;
+    uint32_t s_MaxAccumulatedFramesOfLastFrame = 0;
+
+    struct HistoryCamera
+    {
+        Matrix4 viewProj;
+        CameraRays rays;
+    };
+
+    bool s_ResetRequested = true;
+    uint32_t s_HistoryClears = 0;
+    uint64_t s_LastAccumulatedFrame = 0;
+    uint32_t s_LatestHistory = 0;
+    HistoryCamera s_HistoryCamera;
 
     __declspec(align(16)) struct Constants
     {
@@ -48,6 +74,22 @@ namespace
         float probeAboveRoughness;
     };
 
+    __declspec(align(16)) struct AccumulationConstants
+    {
+        Matrix4 viewProj;
+        Matrix4 historyViewProj;
+        CameraRays historyRays;
+        float traceBelowRoughness;
+        float probeAboveRoughness;
+        float historyMaxPlaneDistance;
+        float historyMinNormalCosine;
+        XMFLOAT3 viewerPos;
+        uint32_t width;
+        uint32_t height;
+        uint32_t hasHistory;
+        uint32_t maxAccumulatedFrames;
+    };
+
     void FitDemodulatedSpecularRadianceTo(uint32_t width, uint32_t height)
     {
         if (s_DemodulatedSpecularRadiance.GetWidth() == width && s_DemodulatedSpecularRadiance.GetHeight() == height)
@@ -55,6 +97,31 @@ namespace
 
         g_CommandManager.IdleGPU();
         s_DemodulatedSpecularRadiance.Create(L"Ray Traced Specular Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+    }
+
+    void FitAccumulationTo(uint32_t width, uint32_t height)
+    {
+        if (s_AccumulatedDemodulatedSpecularRadiance.GetWidth() == width && s_AccumulatedDemodulatedSpecularRadiance.GetHeight() == height)
+            return;
+
+        g_CommandManager.IdleGPU();
+        s_AccumulatedDemodulatedSpecularRadiance.Create(L"Ray Traced Specular Accumulated Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        for (uint32_t i = 0; i < RayTracedSpecular::kNumHistories; ++i)
+        {
+            s_DemodulatedRadianceHistories[i].Create(std::format(L"Ray Traced Specular Demodulated Radiance History {}", i), width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+            s_GeometryHistories[i].Create(std::format(L"Ray Traced Specular Geometry History {}", i), width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        }
+        s_ResetRequested = true;
+    }
+
+    HistoryCamera DescribeHistoryCamera(const GIFrameInputs& inputs)
+    {
+        return { inputs.camera.GetViewProjMatrix(), DescribeCameraRays(inputs.camera, inputs.rasterViewport) };
+    }
+
+    bool ContinuesHistory(uint64_t frame)
+    {
+        return !s_ResetRequested && frame == s_LastAccumulatedFrame + 1;
     }
 }
 
@@ -73,13 +140,39 @@ void RayTracedSpecular::Initialize(void)
     s_TracePSO.SetComputeShader(g_pRayTracedSpecularCS, sizeof(g_pRayTracedSpecularCS));
     s_TracePSO.Finalize();
 
+    s_AccumulationRootSignature.Reset(kNumAccumulationRootParameters);
+    s_AccumulationRootSignature[kAccumulationConstants].InitAsConstantBuffer(0);
+    s_AccumulationRootSignature[kAccumulationInputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, kNumAccumulationInputs);
+    s_AccumulationRootSignature[kAccumulationOutputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, kNumAccumulationOutputs);
+    s_AccumulationRootSignature.Finalize(L"Ray Traced Specular Accumulation");
+
+    s_AccumulationPSO.SetRootSignature(s_AccumulationRootSignature);
+    s_AccumulationPSO.SetComputeShader(g_pRayTracedSpecularAccumulationCS, sizeof(g_pRayTracedSpecularAccumulationCS));
+    s_AccumulationPSO.Finalize();
+
     s_Inputs.Create(kNumInputs);
     s_Outputs.Create(1);
 }
 
 void RayTracedSpecular::Shutdown(void)
 {
+    for (uint32_t i = 0; i < kNumHistories; ++i)
+    {
+        s_GeometryHistories[i].Destroy();
+        s_DemodulatedRadianceHistories[i].Destroy();
+    }
+    s_AccumulatedDemodulatedSpecularRadiance.Destroy();
     s_DemodulatedSpecularRadiance.Destroy();
+}
+
+void RayTracedSpecular::Reset(void)
+{
+    s_ResetRequested = true;
+}
+
+uint32_t RayTracedSpecular::GetHistoryClears(void)
+{
+    return s_HistoryClears;
 }
 
 void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes,
@@ -129,19 +222,107 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     context.Dispatch2D(width, height);
 }
 
+void RayTracedSpecular::Accumulate(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height)
+{
+    ScopedTimer _prof(kAccumulationScope, context);
+
+    FitAccumulationTo(width, height);
+
+    const uint64_t frame = Graphics::GetFrameCount();
+    const bool hasHistory = ContinuesHistory(frame);
+    if (!hasHistory)
+    {
+        ++s_HistoryClears;
+        s_ResetRequested = false;
+    }
+    s_LastAccumulatedFrame = frame;
+    s_MaxAccumulatedFramesOfLastFrame = settings.maxAccumulatedFrames;
+
+    AccumulationConstants constants;
+    constants.viewProj = inputs.camera.GetViewProjMatrix();
+    constants.historyViewProj = s_HistoryCamera.viewProj;
+    constants.historyRays = s_HistoryCamera.rays;
+    constants.traceBelowRoughness = settings.traceBelowRoughness;
+    constants.probeAboveRoughness = settings.probeAboveRoughness;
+    constants.historyMaxPlaneDistance = settings.historyMaxPlaneDistance;
+    constants.historyMinNormalCosine = settings.historyMinNormalCosine;
+    XMStoreFloat3(&constants.viewerPos, inputs.camera.GetPosition());
+    constants.width = width;
+    constants.height = height;
+    constants.hasHistory = hasHistory ? 1 : 0;
+    constants.maxAccumulatedFrames = settings.maxAccumulatedFrames;
+
+    ColorBuffer& demodulatedRadianceHistory = s_DemodulatedRadianceHistories[s_LatestHistory];
+    ColorBuffer& geometryHistory = s_GeometryHistories[s_LatestHistory];
+    const uint32_t nextHistory = (s_LatestHistory + 1) % kNumHistories;
+    ColorBuffer& nextDemodulatedRadianceHistory = s_DemodulatedRadianceHistories[nextHistory];
+    ColorBuffer& nextGeometryHistory = s_GeometryHistories[nextHistory];
+
+    D3D12_CPU_DESCRIPTOR_HANDLE inputSRVs[kNumAccumulationInputs];
+    for (uint32_t i = 0; i < kNumGBufferTargets; ++i)
+        inputSRVs[i] = g_GBuffer[i].GetSRV();
+    inputSRVs[kNumGBufferTargets] = s_DemodulatedSpecularRadiance.GetSRV();
+    inputSRVs[kNumGBufferTargets + 1] = demodulatedRadianceHistory.GetSRV();
+    inputSRVs[kNumGBufferTargets + 2] = geometryHistory.GetSRV();
+    const D3D12_CPU_DESCRIPTOR_HANDLE outputUAVs[kNumAccumulationOutputs] = {
+        s_AccumulatedDemodulatedSpecularRadiance.GetUAV(), nextDemodulatedRadianceHistory.GetUAV(), nextGeometryHistory.GetUAV(),
+    };
+
+    context.SetRootSignature(s_AccumulationRootSignature);
+    context.SetPipelineState(s_AccumulationPSO);
+    for (ColorBuffer& target : g_GBuffer)
+        context.TransitionResource(target, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(s_DemodulatedSpecularRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(demodulatedRadianceHistory, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(geometryHistory, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(s_AccumulatedDemodulatedSpecularRadiance, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.TransitionResource(nextDemodulatedRadianceHistory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.TransitionResource(nextGeometryHistory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.SetDynamicConstantBufferView(kAccumulationConstants, sizeof(constants), &constants);
+    context.SetDynamicDescriptors(kAccumulationInputs, 0, kNumAccumulationInputs, inputSRVs);
+    context.SetDynamicDescriptors(kAccumulationOutputs, 0, kNumAccumulationOutputs, outputUAVs);
+    context.Dispatch2D(width, height);
+
+    s_LatestHistory = nextHistory;
+    s_HistoryCamera = DescribeHistoryCamera(inputs);
+}
+
 ColorBuffer& RayTracedSpecular::GetDemodulatedSpecularRadiance(void)
 {
     return s_DemodulatedSpecularRadiance;
 }
 
+ColorBuffer& RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance(void)
+{
+    return s_AccumulatedDemodulatedSpecularRadiance;
+}
+
+ColorBuffer& RayTracedSpecular::GetDemodulatedRadianceHistory(uint32_t index)
+{
+    return s_DemodulatedRadianceHistories[index];
+}
+
+ColorBuffer& RayTracedSpecular::GetGeometryHistory(uint32_t index)
+{
+    return s_GeometryHistories[index];
+}
+
 void RayTracedSpecular::ListResources(std::vector<GIProfiling::Resource>& resources)
 {
     resources.push_back({ &s_DemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
+    resources.push_back({ &s_AccumulatedDemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
+    for (uint32_t i = 0; i < kNumHistories; ++i)
+    {
+        resources.push_back({ &s_DemodulatedRadianceHistories[i], GIProfiling::ResourceRole::kScreen });
+        resources.push_back({ &s_GeometryHistories[i], GIProfiling::ResourceRole::kScreen });
+    }
 }
 
 void RayTracedSpecular::DescribeWorkload(GIProfiling::Workload& workload)
 {
     const uint64_t pixelCount = (uint64_t)s_DemodulatedSpecularRadiance.GetWidth() * s_DemodulatedSpecularRadiance.GetHeight();
     workload.passes.push_back({ kTraceScope, "ray", pixelCount * s_SamplesPerPixelOfLastFrame });
+    workload.passes.push_back({ kAccumulationScope, "pixel", pixelCount });
     workload.conditions.push_back({ "Specular Rays per Pixel", std::to_string(s_SamplesPerPixelOfLastFrame) });
+    workload.conditions.push_back({ "Max Accumulated Frames", std::to_string(s_MaxAccumulatedFramesOfLastFrame) });
 }

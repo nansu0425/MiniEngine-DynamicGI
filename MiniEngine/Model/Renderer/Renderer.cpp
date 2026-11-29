@@ -378,7 +378,7 @@ void Renderer::SetScreenIndirectIrradiance(const ColorBuffer* irradiance)
 
 void Renderer::SetIndirectSpecular(const IndirectSpecular& specular)
 {
-    if (specular.demodulatedTracedRadiance != s_IndirectSpecular.demodulatedTracedRadiance)
+    if (specular.accumulatedDemodulatedTracedRadiance != s_IndirectSpecular.accumulatedDemodulatedTracedRadiance)
         g_CommandManager.IdleGPU();
     s_IndirectSpecular = specular;
 }
@@ -574,7 +574,7 @@ void Renderer::ShadeOpaqueSurfaces(ComputeContext& context, const BaseCamera& ca
     constants.IndirectIrradianceSource = GetIndirectIrradianceSource();
     constants.Probes = s_ProbesIndirectIrradianceGrid;
     constants.ShadingOutput = (uint32_t)s_ShadingOutput;
-    constants.HasIndirectSpecular = s_IndirectSpecular.demodulatedTracedRadiance != nullptr;
+    constants.HasIndirectSpecular = s_IndirectSpecular.accumulatedDemodulatedTracedRadiance != nullptr;
     constants.TraceBelowRoughness = s_IndirectSpecular.traceBelowRoughness;
     constants.ProbeAboveRoughness = s_IndirectSpecular.probeAboveRoughness;
 
@@ -590,7 +590,7 @@ void Renderer::ShadeOpaqueSurfaces(ComputeContext& context, const BaseCamera& ca
     PointToOptionalInput(kNumGBufferTargets + 1, s_IndirectRadiance);
     PointToOptionalInput(kNumGBufferTargets + 2, s_ProbesIndirectIrradiance);
     PointToOptionalInput(kNumGBufferTargets + 3, s_ScreenIndirectIrradiance);
-    PointToOptionalInput(kNumGBufferTargets + 4, s_IndirectSpecular.demodulatedTracedRadiance);
+    PointToOptionalInput(kNumGBufferTargets + 4, s_IndirectSpecular.accumulatedDemodulatedTracedRadiance);
     context.TransitionResource(sceneColor, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     s_OpaqueShadingOutput.PointTo(0, sceneColor, sceneColor.GetUAV());
 

@@ -29,6 +29,7 @@ namespace
     constexpr float kMinPushScale = 1.0f;
     constexpr float kMaxPushScale = 2.0f;
     constexpr uint32_t kMaxSpecularRaysPerPixel = 256;
+    constexpr uint32_t kMaxAccumulatedSpecularFrames = 64;
 
     const char* kVisibilityNames[] = { "None", "Shadow Ray", "Chebyshev" };
     const char* kFacingNormalNames[] = { "Geometry", "Shading" };
@@ -75,6 +76,9 @@ namespace
         settings.samplesPerFrame = std::max(1u, std::min(settings.samplesPerFrame, kMaxSpecularRaysPerPixel));
         settings.probeAboveRoughness = std::max(0.0f, std::min(settings.probeAboveRoughness, 1.0f));
         settings.traceBelowRoughness = std::max(0.0f, std::min(settings.traceBelowRoughness, settings.probeAboveRoughness));
+        settings.maxAccumulatedFrames = std::max(1u, std::min(settings.maxAccumulatedFrames, kMaxAccumulatedSpecularFrames));
+        settings.historyMaxPlaneDistance = std::max(0.0f, std::min(settings.historyMaxPlaneDistance, 1.0f));
+        settings.historyMinNormalCosine = std::max(0.0f, std::min(settings.historyMinNormalCosine, 1.0f));
         return settings;
     }
 
@@ -215,7 +219,7 @@ namespace
         ImGui::Checkbox("Ray Traced Specular", &specular.enabled);
         ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from rays traced from each pixel every frame "
             "or, on rough pixels, from the probe irradiance, while the Indirect of the Dynamic GI Debug panel is Probe. The probes give the diffuse lobe and the points the rays hit. "
-            "Nothing is accumulated or denoised.");
+            "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames. No spatial filter is applied.");
         ImGui::BeginDisabled(!specular.enabled);
         const uint32_t step = 1;
         ImGui::InputScalar("Specular Rays per Pixel", ImGuiDataType_U32, &specular.samplesPerFrame, &step);
@@ -226,6 +230,17 @@ namespace
         ImGui::SliderFloat("Probe Above Roughness", &specular.probeAboveRoughness, 0.0f, 1.0f);
         ImGui::SetItemTooltip("Pixels from this roughness up, if above Trace Below Roughness, take their specular light from the probe irradiance alone "
             "and trace no rays. It stays at or above Trace Below Roughness.");
+        ImGui::InputScalar("Max Accumulated Frames", ImGuiDataType_U32, &specular.maxAccumulatedFrames, &step);
+        ImGui::SetItemTooltip("Most frames whose traced light a pixel averages. Until a pixel has this many, every frame counts the same; "
+            "after that, the newest frame counts 1 over this. 1 keeps only the current frame. "
+            "A pixel starts over when the surface it sees was not seen in the last frame, "
+            "and every pixel starts over after a resize, a scene change, or a frame without Ray Traced Specular.");
+        ImGui::DragFloat("History Max Plane Distance", &specular.historyMaxPlaneDistance, 0.0005f, 0.0f, 1.0f, "%.4f");
+        ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the point lies closer than this to the plane of the pixel's surface, "
+            "as a fraction of the distance from the camera to the surface. 0 keeps nothing, so no frames are accumulated.");
+        ImGui::SliderFloat("History Min Normal Cosine", &specular.historyMinNormalCosine, 0.0f, 1.0f);
+        ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the cosine between the geometry normals of the point "
+            "and of the pixel's surface is above this. 1 keeps nothing, so no frames are accumulated.");
         ImGui::EndDisabled();
     }
 }
@@ -235,7 +250,8 @@ DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox(
         "Distance Texels per Side", "Back Face Distance Scale", "Visibility", "Self Shadow Bias", "Chebyshev Exponent",
         "Weight Crush Threshold", "Facing Weight", "Min Facing Weight", "Facing Normal", "Probe Classification", "Max Back Face Ratio",
         "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
-        "Ray Traced Specular", "Specular Rays per Pixel", "Trace Below Roughness", "Probe Above Roughness" }),
+        "Ray Traced Specular", "Specular Rays per Pixel", "Trace Below Roughness", "Probe Above Roughness",
+        "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine" }),
     m_FindModelBounds(std::move(findModelBounds))
 {
 }
@@ -297,6 +313,9 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Specular Rays per Pixel"] = std::to_string(m_Specular.samplesPerFrame);
     values["Trace Below Roughness"] = MeasurementConditions::FormatFloat(m_Specular.traceBelowRoughness);
     values["Probe Above Roughness"] = MeasurementConditions::FormatFloat(m_Specular.probeAboveRoughness);
+    values["Max Accumulated Frames"] = std::to_string(m_Specular.maxAccumulatedFrames);
+    values["History Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.historyMaxPlaneDistance);
+    values["History Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.historyMinNormalCosine);
 }
 
 void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
@@ -345,6 +364,9 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadUInt(values, "Specular Rays per Pixel", specular.samplesPerFrame);
     SettingValues::ReadFloat(values, "Trace Below Roughness", specular.traceBelowRoughness);
     SettingValues::ReadFloat(values, "Probe Above Roughness", specular.probeAboveRoughness);
+    SettingValues::ReadUInt(values, "Max Accumulated Frames", specular.maxAccumulatedFrames);
+    SettingValues::ReadFloat(values, "History Max Plane Distance", specular.historyMaxPlaneDistance);
+    SettingValues::ReadFloat(values, "History Min Normal Cosine", specular.historyMinNormalCosine);
     SetSpecular(specular);
 }
 

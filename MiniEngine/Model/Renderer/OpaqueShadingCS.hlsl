@@ -33,7 +33,7 @@ Texture2D<float> ShadowMap : register(t6);
 Texture2D<float3> IndirectRadiance : register(t7);
 Texture2D<float4> ProbesIndirectIrradiance : register(t8);
 Texture2D<float3> ScreenIndirectIrradiance : register(t9);
-Texture2D<float3> DemodulatedSpecularRadiance : register(t10);
+Texture2D<float3> AccumulatedDemodulatedSpecularRadiance : register(t10);
 RWTexture2D<float3> SceneColor : register(u0);
 SamplerComparisonState ShadowMapSampler : register(s0);
 SamplerState LinearClamp : register(s1);
@@ -51,7 +51,7 @@ float3 GetIndirectSpecularRadiance(RasterSurface surface, GltfBrdfInput brdf, fl
 {
     if (!HasIndirectSpecular)
         return 0.0;
-    const float3 tracedRadiance = GetSpecularDemodulationAlbedo(brdf) * DemodulatedSpecularRadiance[pixel];
+    const float3 tracedRadiance = GetSpecularDemodulationAlbedo(brdf) * AccumulatedDemodulatedSpecularRadiance[pixel];
     const float3 probeRadiance = GetGltfSpecularAlbedo(brdf) * irradiance;
     return lerp(tracedRadiance, probeRadiance, GetProbeSpecularWeight(IndirectSpecularThresholds, surface.roughness));
 }
