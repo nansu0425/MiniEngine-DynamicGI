@@ -25,6 +25,7 @@ namespace
 {
     enum RootParameter { kConstants, kScene, kInputs = kScene + RaytracingScene::kNumRootParameters, kOutputs, kNumRootParameters };
     const uint32_t kNumInputs = kNumGBufferTargets + 5;
+    const uint32_t kNumOutputs = 3;
     RootSignature s_RootSignature;
     const wchar_t kTraceScope[] = L"Ray Traced Specular";
     ComputePSO s_TracePSO(kTraceScope);
@@ -39,6 +40,8 @@ namespace
     SceneHeapTable s_Inputs;
     SceneHeapTable s_Outputs;
     ColorBuffer s_DemodulatedSpecularRadiance;
+    ColorBuffer s_SpecularRaySamples;
+    ColorBuffer s_SpecularRayDirections;
     ColorBuffer s_AccumulatedDemodulatedSpecularRadiance;
     ColorBuffer s_DemodulatedRadianceHistories[RayTracedSpecular::kNumHistories];
     ColorBuffer s_GeometryHistories[RayTracedSpecular::kNumHistories];
@@ -93,13 +96,15 @@ namespace
         uint32_t maxAccumulatedFrames;
     };
 
-    void FitDemodulatedSpecularRadianceTo(uint32_t width, uint32_t height)
+    void FitTraceOutputsTo(uint32_t width, uint32_t height)
     {
         if (s_DemodulatedSpecularRadiance.GetWidth() == width && s_DemodulatedSpecularRadiance.GetHeight() == height)
             return;
 
         g_CommandManager.IdleGPU();
         s_DemodulatedSpecularRadiance.Create(L"Ray Traced Specular Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_SpecularRaySamples.Create(L"Ray Traced Specular Ray Samples", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_SpecularRayDirections.Create(L"Ray Traced Specular Ray Directions", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
     }
 
     void FitAccumulationTo(uint32_t width, uint32_t height)
@@ -134,7 +139,7 @@ void RayTracedSpecular::Initialize(void)
     s_RootSignature[kConstants].InitAsConstantBuffer(0);
     RaytracingScene::InitRootParameters(s_RootSignature, kScene);
     s_RootSignature[kInputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, kNumInputs);
-    s_RootSignature[kOutputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1);
+    s_RootSignature[kOutputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, kNumOutputs);
     s_RootSignature.InitStaticSampler(0, SamplerShadowDesc);
     s_RootSignature.InitStaticSampler(1, SamplerLinearClampDesc);
     s_RootSignature.Finalize(L"Ray Traced Specular");
@@ -154,7 +159,7 @@ void RayTracedSpecular::Initialize(void)
     s_AccumulationPSO.Finalize();
 
     s_Inputs.Create(kNumInputs);
-    s_Outputs.Create(1);
+    s_Outputs.Create(kNumOutputs);
 }
 
 void RayTracedSpecular::Shutdown(void)
@@ -165,6 +170,8 @@ void RayTracedSpecular::Shutdown(void)
         s_DemodulatedRadianceHistories[i].Destroy();
     }
     s_AccumulatedDemodulatedSpecularRadiance.Destroy();
+    s_SpecularRayDirections.Destroy();
+    s_SpecularRaySamples.Destroy();
     s_DemodulatedSpecularRadiance.Destroy();
 }
 
@@ -183,7 +190,7 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
 {
     ScopedTimer _prof(kTraceScope, context);
 
-    FitDemodulatedSpecularRadianceTo(width, height);
+    FitTraceOutputsTo(width, height);
 
     Constants constants;
     constants.lights = DescribeGILights(inputs);
@@ -205,6 +212,8 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     s_Inputs.PointTo(kNumGBufferTargets + 3, probes.offset, probes.offset.GetSRV());
     s_Inputs.PointTo(kNumGBufferTargets + 4, inputs.shadowMap, inputs.shadowMap.GetSRV());
     s_Outputs.PointTo(0, s_DemodulatedSpecularRadiance, s_DemodulatedSpecularRadiance.GetUAV());
+    s_Outputs.PointTo(1, s_SpecularRaySamples, s_SpecularRaySamples.GetUAV());
+    s_Outputs.PointTo(2, s_SpecularRayDirections, s_SpecularRayDirections.GetUAV());
 
     context.SetRootSignature(s_RootSignature);
     context.SetPipelineState(s_TracePSO);
@@ -216,6 +225,8 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     context.TransitionResource(probes.offset, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     context.TransitionResource(inputs.shadowMap, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     context.TransitionResource(s_DemodulatedSpecularRadiance, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.TransitionResource(s_SpecularRaySamples, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.TransitionResource(s_SpecularRayDirections, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     context.SetDynamicConstantBufferView(kConstants, sizeof(constants), &constants);
     inputs.scene.Bind(context, kScene);
     s_Inputs.Bind(context, kInputs);
@@ -292,6 +303,16 @@ ColorBuffer& RayTracedSpecular::GetDemodulatedSpecularRadiance(void)
     return s_DemodulatedSpecularRadiance;
 }
 
+ColorBuffer& RayTracedSpecular::GetSpecularRaySamples(void)
+{
+    return s_SpecularRaySamples;
+}
+
+ColorBuffer& RayTracedSpecular::GetSpecularRayDirections(void)
+{
+    return s_SpecularRayDirections;
+}
+
 ColorBuffer& RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance(void)
 {
     return s_AccumulatedDemodulatedSpecularRadiance;
@@ -310,6 +331,8 @@ ColorBuffer& RayTracedSpecular::GetGeometryHistory(uint32_t index)
 void RayTracedSpecular::ListResources(std::vector<GIProfiling::Resource>& resources)
 {
     resources.push_back({ &s_DemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
+    resources.push_back({ &s_SpecularRaySamples, GIProfiling::ResourceRole::kScreen });
+    resources.push_back({ &s_SpecularRayDirections, GIProfiling::ResourceRole::kScreen });
     resources.push_back({ &s_AccumulatedDemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
     for (uint32_t i = 0; i < kNumHistories; ++i)
     {

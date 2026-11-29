@@ -1150,6 +1150,8 @@ void DynamicGI::Initialize(void)
     TextureViewer::AddTexture("Probe Screen Irradiance", ProbeLighting::GetScreenIrradiance());
     TextureViewer::AddTexture("Path Traced Indirect Radiance", PathTracedLighting::GetIndirectRadiance());
     TextureViewer::AddTexture("Ray Traced Specular Demodulated Radiance", RayTracedSpecular::GetDemodulatedSpecularRadiance());
+    TextureViewer::AddTexture("Ray Traced Specular Ray Samples", RayTracedSpecular::GetSpecularRaySamples());
+    TextureViewer::AddTexture("Ray Traced Specular Ray Directions", RayTracedSpecular::GetSpecularRayDirections());
     TextureViewer::AddTexture("Ray Traced Specular Accumulated Demodulated Radiance", RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance());
     for (uint32_t i = 0; i < RayTracedSpecular::kNumHistories; ++i)
     {

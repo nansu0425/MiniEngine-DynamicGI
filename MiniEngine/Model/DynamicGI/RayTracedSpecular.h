@@ -32,6 +32,8 @@ namespace RayTracedSpecular
     void Accumulate(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
     ColorBuffer& GetDemodulatedSpecularRadiance(void);
+    ColorBuffer& GetSpecularRaySamples(void);
+    ColorBuffer& GetSpecularRayDirections(void);
     ColorBuffer& GetAccumulatedDemodulatedSpecularRadiance(void);
     ColorBuffer& GetDemodulatedRadianceHistory(uint32_t index);
     ColorBuffer& GetGeometryHistory(uint32_t index);
