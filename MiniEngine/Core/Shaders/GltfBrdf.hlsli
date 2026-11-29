@@ -205,6 +205,7 @@ struct GltfBrdfSample
     float3 direction;
     // f cos / pdf. direction이 normal 아래면 0이다.
     float3 weight;
+    float pdf;
 };
 
 float3 SampleGltfSpecularDirection(GltfBrdfInput input, float2 samples)
@@ -231,7 +232,9 @@ GltfBrdfSample SampleGltfSpecularLobe(GltfBrdfInput input, float2 samples)
     float distribution;
     const float3 f = EvaluateGltfSpecularLobe(input, sample.direction, distribution);
     const float pdf = GetGltfSpecularDirectionPdf(input, distribution);
-    sample.weight = lightCosine > 0.0 && pdf > 0.0 ? f * (lightCosine / pdf) : 0.0;
+    const bool isValid = lightCosine > 0.0 && pdf > 0.0;
+    sample.weight = isValid ? f * (lightCosine / pdf) : 0.0;
+    sample.pdf = isValid ? pdf : 0.0;
     return sample;
 }
 
@@ -250,7 +253,9 @@ GltfBrdfSample SampleGltfBrdfDirection(GltfBrdfInput input, float3 samples)
     const float3 f = EvaluateGltfBrdf(input, sample.direction, distribution);
     const float specularPdf = GetGltfSpecularDirectionPdf(input, distribution);
     const float pdf = input.specularProbability * specularPdf + (1.0 - input.specularProbability) * lightCosine * kInversePi;
-    sample.weight = lightCosine > 0.0 ? f * (lightCosine / pdf) : 0.0;
+    const bool isValid = lightCosine > 0.0;
+    sample.weight = isValid ? f * (lightCosine / pdf) : 0.0;
+    sample.pdf = isValid ? pdf : 0.0;
     return sample;
 }
 
