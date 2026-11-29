@@ -28,7 +28,7 @@ namespace
 
     SceneHeapTable s_Inputs;
     SceneHeapTable s_Outputs;
-    ColorBuffer s_SpecularRadiance;
+    ColorBuffer s_DemodulatedSpecularRadiance;
 
     uint32_t s_Frame = 0;
     uint32_t s_SamplesPerPixelOfLastFrame = 0;
@@ -48,13 +48,13 @@ namespace
         float probeAboveRoughness;
     };
 
-    void FitSpecularRadianceTo(uint32_t width, uint32_t height)
+    void FitDemodulatedSpecularRadianceTo(uint32_t width, uint32_t height)
     {
-        if (s_SpecularRadiance.GetWidth() == width && s_SpecularRadiance.GetHeight() == height)
+        if (s_DemodulatedSpecularRadiance.GetWidth() == width && s_DemodulatedSpecularRadiance.GetHeight() == height)
             return;
 
         g_CommandManager.IdleGPU();
-        s_SpecularRadiance.Create(L"Ray Traced Specular Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_DemodulatedSpecularRadiance.Create(L"Ray Traced Specular Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
     }
 }
 
@@ -79,7 +79,7 @@ void RayTracedSpecular::Initialize(void)
 
 void RayTracedSpecular::Shutdown(void)
 {
-    s_SpecularRadiance.Destroy();
+    s_DemodulatedSpecularRadiance.Destroy();
 }
 
 void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes,
@@ -87,7 +87,7 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
 {
     ScopedTimer _prof(kTraceScope, context);
 
-    FitSpecularRadianceTo(width, height);
+    FitDemodulatedSpecularRadianceTo(width, height);
 
     Constants constants;
     constants.lights = DescribeGILights(inputs);
@@ -110,7 +110,7 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     s_Inputs.PointTo(kNumGBufferTargets + 2, probes.backFaceRatio, probes.backFaceRatio.GetSRV());
     s_Inputs.PointTo(kNumGBufferTargets + 3, probes.offset, probes.offset.GetSRV());
     s_Inputs.PointTo(kNumGBufferTargets + 4, inputs.shadowMap, inputs.shadowMap.GetSRV());
-    s_Outputs.PointTo(0, s_SpecularRadiance, s_SpecularRadiance.GetUAV());
+    s_Outputs.PointTo(0, s_DemodulatedSpecularRadiance, s_DemodulatedSpecularRadiance.GetUAV());
 
     context.SetRootSignature(s_RootSignature);
     context.SetPipelineState(s_TracePSO);
@@ -121,7 +121,7 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     context.TransitionResource(probes.backFaceRatio, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     context.TransitionResource(probes.offset, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     context.TransitionResource(inputs.shadowMap, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    context.TransitionResource(s_SpecularRadiance, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.TransitionResource(s_DemodulatedSpecularRadiance, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     context.SetDynamicConstantBufferView(kConstants, sizeof(constants), &constants);
     inputs.scene.Bind(context, kScene);
     s_Inputs.Bind(context, kInputs);
@@ -129,19 +129,19 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     context.Dispatch2D(width, height);
 }
 
-ColorBuffer& RayTracedSpecular::GetSpecularRadiance(void)
+ColorBuffer& RayTracedSpecular::GetDemodulatedSpecularRadiance(void)
 {
-    return s_SpecularRadiance;
+    return s_DemodulatedSpecularRadiance;
 }
 
 void RayTracedSpecular::ListResources(std::vector<GIProfiling::Resource>& resources)
 {
-    resources.push_back({ &s_SpecularRadiance, GIProfiling::ResourceRole::kScreen });
+    resources.push_back({ &s_DemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
 }
 
 void RayTracedSpecular::DescribeWorkload(GIProfiling::Workload& workload)
 {
-    const uint64_t pixelCount = (uint64_t)s_SpecularRadiance.GetWidth() * s_SpecularRadiance.GetHeight();
+    const uint64_t pixelCount = (uint64_t)s_DemodulatedSpecularRadiance.GetWidth() * s_DemodulatedSpecularRadiance.GetHeight();
     workload.passes.push_back({ kTraceScope, "ray", pixelCount * s_SamplesPerPixelOfLastFrame });
     workload.conditions.push_back({ "Specular Rays per Pixel", std::to_string(s_SamplesPerPixelOfLastFrame) });
 }

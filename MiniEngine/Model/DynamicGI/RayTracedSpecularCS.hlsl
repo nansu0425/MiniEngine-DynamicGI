@@ -4,6 +4,7 @@
 #include "Model/Raytracing/SurfaceRay.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/Random.hlsli"
+#include "Core/Shaders/SpecularDemodulation.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
 cbuffer Constants : register(b0)
@@ -27,7 +28,7 @@ Texture2D<float4> ProbesOffset : register(t9);
 Texture2D<float> ShadowMap : register(t10);
 SamplerComparisonState ShadowMapSampler : register(s0);
 SamplerState LinearClamp : register(s1);
-RWTexture2D<float4> SpecularRadiance : register(u0);
+RWTexture2D<float4> DemodulatedSpecularRadiance : register(u0);
 
 float3 TraceReflectedRadiance(RayDesc ray, ProbeIrradianceLookup probes)
 {
@@ -58,7 +59,7 @@ void main(uint2 DTid : SV_DispatchThreadID)
     RasterSurface surface;
     if (!LoadGBuffer(DTid, surface) || UsesOnlyProbeSpecular(RoughnessThresholds, surface.roughness))
     {
-        SpecularRadiance[DTid] = 0.0;
+        DemodulatedSpecularRadiance[DTid] = 0.0;
         return;
     }
 
@@ -79,5 +80,5 @@ void main(uint2 DTid : SV_DispatchThreadID)
         sum += estimate;
         ++samples;
     }
-    SpecularRadiance[DTid] = float4(samples > 0 ? sum / samples : 0.0, 0.0);
+    DemodulatedSpecularRadiance[DTid] = float4(samples > 0 ? sum / (samples * GetSpecularDemodulationAlbedo(brdf)) : 0.0, 0.0);
 }

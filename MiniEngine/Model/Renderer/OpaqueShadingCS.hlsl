@@ -3,6 +3,7 @@
 #include "Core/Shaders/IrradianceProbes.hlsli"
 #include "Core/Shaders/SceneLights.hlsli"
 #include "Model/Raytracing/LocalLightReflection.hlsli"
+#include "Core/Shaders/SpecularDemodulation.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
 cbuffer Constants : register(b0)
@@ -32,7 +33,7 @@ Texture2D<float> ShadowMap : register(t6);
 Texture2D<float3> IndirectRadiance : register(t7);
 Texture2D<float4> ProbesIndirectIrradiance : register(t8);
 Texture2D<float3> ScreenIndirectIrradiance : register(t9);
-Texture2D<float3> IndirectSpecularRadiance : register(t10);
+Texture2D<float3> DemodulatedSpecularRadiance : register(t10);
 RWTexture2D<float3> SceneColor : register(u0);
 SamplerComparisonState ShadowMapSampler : register(s0);
 SamplerState LinearClamp : register(s1);
@@ -50,8 +51,9 @@ float3 GetIndirectSpecularRadiance(RasterSurface surface, GltfBrdfInput brdf, fl
 {
     if (!HasIndirectSpecular)
         return 0.0;
+    const float3 tracedRadiance = GetSpecularDemodulationAlbedo(brdf) * DemodulatedSpecularRadiance[pixel];
     const float3 probeRadiance = GetGltfSpecularAlbedo(brdf) * irradiance;
-    return lerp(IndirectSpecularRadiance[pixel], probeRadiance, GetProbeSpecularWeight(IndirectSpecularThresholds, surface.roughness));
+    return lerp(tracedRadiance, probeRadiance, GetProbeSpecularWeight(IndirectSpecularThresholds, surface.roughness));
 }
 
 float3 GetIndirectRadiance(RasterSurface surface, float3 view, uint2 pixel)

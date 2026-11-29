@@ -1146,7 +1146,7 @@ void DynamicGI::Initialize(void)
     });
     TextureViewer::AddTexture("Probe Screen Irradiance", ProbeLighting::GetScreenIrradiance());
     TextureViewer::AddTexture("Path Traced Indirect Radiance", PathTracedLighting::GetIndirectRadiance());
-    TextureViewer::AddTexture("Ray Traced Specular Radiance", RayTracedSpecular::GetSpecularRadiance());
+    TextureViewer::AddTexture("Ray Traced Specular Demodulated Radiance", RayTracedSpecular::GetDemodulatedSpecularRadiance());
 
     SceneEditor::RegisterComponentDetails<DynamicGIVolumeComponent>(ShowDynamicGIVolumeDetails);
     UserSettings::Register(kDebugPanelName, SaveSettings, LoadSettings);
@@ -1233,9 +1233,9 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             if (specular.enabled)
             {
                 RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
-                ColorBuffer& specularRadiance = RayTracedSpecular::GetSpecularRadiance();
-                context.TransitionResource(specularRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                indirectSpecular = { &specularRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
+                ColorBuffer& demodulatedRadiance = RayTracedSpecular::GetDemodulatedSpecularRadiance();
+                context.TransitionResource(demodulatedRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                indirectSpecular = { &demodulatedRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
             }
             context.TransitionResource(ProbeLighting::GetProbes().irradiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }

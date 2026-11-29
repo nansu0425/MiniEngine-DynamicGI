@@ -23,7 +23,7 @@ namespace RayTracedSpecular
     void Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes, const ProbeWeighting::Settings& weighting,
         const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
-    ColorBuffer& GetSpecularRadiance(void);
+    ColorBuffer& GetDemodulatedSpecularRadiance(void);
 
     void ListResources(std::vector<GIProfiling::Resource>& resources);
     void DescribeWorkload(GIProfiling::Workload& workload);
