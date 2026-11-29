@@ -93,6 +93,12 @@ float GetVisibility(float viewCosine, float lightCosine, float alpha)
         lightCosine * sqrt(alphaSquared + (1.0 - alphaSquared) * viewCosine * viewCosine));
 }
 
+float3 GetGltfSpecularAlbedo(GltfBrdfInput input)
+{
+    return GetDielectricSpecularAlbedo(input.viewCosine, input.alpha) * GetSchlickFresnel(input.specularF0, input.viewCosine) /
+        GetSchlickFresnel(kGltfDielectricF0, input.viewCosine).x;
+}
+
 // baseColor, metallic, roughness는 glTF의 값이다. normal과 view는 단위 vector이고 view는 그 점에서 바라보는 쪽을 향한다.
 GltfBrdfInput MakeGltfBrdfInput(float3 baseColor, float metallic, float roughness, float3 normal, float3 view)
 {
@@ -124,8 +130,7 @@ GltfBrdfInput MakeGltfBrdfInput(float3 baseColor, float metallic, float roughnes
 
     // lobe를 각 lobe의 directional albedo에 비례해 고른다. diffuse는 ρ (1 − E_s(μ_o))로 정확하고, specular는 dielectric의 E_s를 f0의
     // Fresnel 비로 늘인 어림이다.
-    const float specularAlbedo = viewAlbedo * dot(kRec709Luminance, GetSchlickFresnel(input.specularF0, input.viewCosine)) /
-        GetSchlickFresnel(kGltfDielectricF0, input.viewCosine).x;
+    const float specularAlbedo = dot(kRec709Luminance, GetGltfSpecularAlbedo(input));
     const float diffuseAlbedo = dot(kRec709Luminance, (1.0 - metallic) * baseColor) * (1.0 - viewAlbedo);
     input.specularProbability = specularAlbedo + diffuseAlbedo > 0.0 ? specularAlbedo / (specularAlbedo + diffuseAlbedo) : 1.0;
     return input;
