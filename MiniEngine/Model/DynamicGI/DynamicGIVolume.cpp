@@ -28,7 +28,6 @@ namespace
     constexpr float kMaxProbeOffset = 0.5f;
     constexpr float kMinPushScale = 1.0f;
     constexpr float kMaxPushScale = 2.0f;
-    constexpr uint32_t kMaxSpecularRaysPerPixel = 256;
     constexpr uint32_t kMaxAccumulatedSpecularFrames = 64;
 
     const char* kVisibilityNames[] = { "None", "Shadow Ray", "Chebyshev" };
@@ -73,7 +72,6 @@ namespace
 
     RayTracedSpecular::Settings ClampSettings(RayTracedSpecular::Settings settings)
     {
-        settings.samplesPerFrame = std::max(1u, std::min(settings.samplesPerFrame, kMaxSpecularRaysPerPixel));
         settings.probeAboveRoughness = std::max(0.0f, std::min(settings.probeAboveRoughness, 1.0f));
         settings.traceBelowRoughness = std::max(0.0f, std::min(settings.traceBelowRoughness, settings.probeAboveRoughness));
         settings.maxAccumulatedFrames = std::max(1u, std::min(settings.maxAccumulatedFrames, kMaxAccumulatedSpecularFrames));
@@ -217,13 +215,11 @@ namespace
     void ShowSpecularSettings(RayTracedSpecular::Settings& specular)
     {
         ImGui::Checkbox("Ray Traced Specular", &specular.enabled);
-        ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from rays traced from each pixel every frame "
+        ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from one ray traced from each pixel every frame "
             "or, on rough pixels, from the probe irradiance, while the Indirect of the Dynamic GI Debug panel is Probe. The probes give the diffuse lobe and the points the rays hit. "
             "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames. No spatial filter is applied.");
         ImGui::BeginDisabled(!specular.enabled);
         const uint32_t step = 1;
-        ImGui::InputScalar("Specular Rays per Pixel", ImGuiDataType_U32, &specular.samplesPerFrame, &step);
-        ImGui::SetItemTooltip("Rays each pixel traces every frame. Their mean is the specular light of the frame.");
         ImGui::SliderFloat("Trace Below Roughness", &specular.traceBelowRoughness, 0.0f, 1.0f);
         ImGui::SetItemTooltip("Pixels up to this roughness take their specular light from the rays alone. "
             "Above it, the specular light blends toward the probe irradiance reflected by the specular lobe.");
@@ -250,7 +246,7 @@ DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox(
         "Distance Texels per Side", "Back Face Distance Scale", "Visibility", "Self Shadow Bias", "Chebyshev Exponent",
         "Weight Crush Threshold", "Facing Weight", "Min Facing Weight", "Facing Normal", "Probe Classification", "Max Back Face Ratio",
         "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
-        "Ray Traced Specular", "Specular Rays per Pixel", "Trace Below Roughness", "Probe Above Roughness",
+        "Ray Traced Specular", "Trace Below Roughness", "Probe Above Roughness",
         "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine" }),
     m_FindModelBounds(std::move(findModelBounds))
 {
@@ -310,7 +306,6 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Min Front Face Distance"] = MeasurementConditions::FormatFloat(probe.relocation.minFrontFaceDistance);
 
     values["Ray Traced Specular"] = SettingValues::FormatFlag(m_Specular.enabled);
-    values["Specular Rays per Pixel"] = std::to_string(m_Specular.samplesPerFrame);
     values["Trace Below Roughness"] = MeasurementConditions::FormatFloat(m_Specular.traceBelowRoughness);
     values["Probe Above Roughness"] = MeasurementConditions::FormatFloat(m_Specular.probeAboveRoughness);
     values["Max Accumulated Frames"] = std::to_string(m_Specular.maxAccumulatedFrames);
@@ -361,7 +356,6 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
 
     RayTracedSpecular::Settings specular;
     SettingValues::ReadFlag(values, "Ray Traced Specular", specular.enabled);
-    SettingValues::ReadUInt(values, "Specular Rays per Pixel", specular.samplesPerFrame);
     SettingValues::ReadFloat(values, "Trace Below Roughness", specular.traceBelowRoughness);
     SettingValues::ReadFloat(values, "Probe Above Roughness", specular.probeAboveRoughness);
     SettingValues::ReadUInt(values, "Max Accumulated Frames", specular.maxAccumulatedFrames);

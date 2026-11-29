@@ -14,7 +14,6 @@ cbuffer Constants : register(b0)
     uint Width;
     uint Height;
     uint Seed;
-    uint SamplesPerFrame;
     uint DistanceTexelsPerSide;
     ProbeWeighting Weighting;
     IrradianceProbeGrid Grid;
@@ -69,16 +68,7 @@ void main(uint2 DTid : SV_DispatchThreadID)
     const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(Grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
     const ProbeIrradianceLookup probes = MakeProbeIrradianceLookup(Weighting, volume, LinearClamp);
 
-    float3 sum = 0.0;
-    uint samples = 0;
-    for (uint i = 0; i < SamplesPerFrame; ++i)
-    {
-        Random random = MakeRandom(Seed, DTid, i);
-        const float3 estimate = EstimateSpecularRadiance(brdf, surface, probes, random);
-        if (!all(isfinite(estimate)))
-            continue;
-        sum += estimate;
-        ++samples;
-    }
-    DemodulatedSpecularRadiance[DTid] = float4(samples > 0 ? sum / (samples * GetSpecularDemodulationAlbedo(brdf)) : 0.0, 0.0);
+    Random random = MakeRandom(Seed, DTid, 0);
+    const float3 estimate = EstimateSpecularRadiance(brdf, surface, probes, random);
+    DemodulatedSpecularRadiance[DTid] = float4(all(isfinite(estimate)) ? estimate / GetSpecularDemodulationAlbedo(brdf) : 0.0, 0.0);
 }

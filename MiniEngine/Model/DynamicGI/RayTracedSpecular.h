@@ -12,7 +12,6 @@ namespace RayTracedSpecular
     struct Settings
     {
         bool enabled = false;
-        uint32_t samplesPerFrame = 1;
         float traceBelowRoughness = 0.4f;
         float probeAboveRoughness = 0.6f;
         uint32_t maxAccumulatedFrames = 16;

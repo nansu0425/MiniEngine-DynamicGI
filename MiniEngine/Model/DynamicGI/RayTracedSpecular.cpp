@@ -44,7 +44,6 @@ namespace
     ColorBuffer s_GeometryHistories[RayTracedSpecular::kNumHistories];
 
     uint32_t s_Frame = 0;
-    uint32_t s_SamplesPerPixelOfLastFrame = 0;
     uint32_t s_MaxAccumulatedFramesOfLastFrame = 0;
 
     struct HistoryCamera
@@ -66,7 +65,6 @@ namespace
         uint32_t width;
         uint32_t height;
         uint32_t seed;
-        uint32_t samplesPerFrame;
         uint32_t distanceTexelsPerSide;
         ProbeWeighting::Constants weighting;
         IrradianceProbeGrid grid;
@@ -193,13 +191,11 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     constants.width = width;
     constants.height = height;
     constants.seed = s_Frame++;
-    constants.samplesPerFrame = settings.samplesPerFrame;
     constants.distanceTexelsPerSide = probes.distanceTexelsPerSide;
     constants.weighting = ProbeWeighting::DescribeConstants(weighting);
     constants.grid = probes.grid;
     constants.traceBelowRoughness = settings.traceBelowRoughness;
     constants.probeAboveRoughness = settings.probeAboveRoughness;
-    s_SamplesPerPixelOfLastFrame = settings.samplesPerFrame;
 
     for (uint32_t i = 0; i < kNumGBufferTargets; ++i)
         s_Inputs.PointTo(i, g_GBuffer[i], g_GBuffer[i].GetSRV());
@@ -325,8 +321,7 @@ void RayTracedSpecular::ListResources(std::vector<GIProfiling::Resource>& resour
 void RayTracedSpecular::DescribeWorkload(GIProfiling::Workload& workload)
 {
     const uint64_t pixelCount = (uint64_t)s_DemodulatedSpecularRadiance.GetWidth() * s_DemodulatedSpecularRadiance.GetHeight();
-    workload.passes.push_back({ kTraceScope, "ray", pixelCount * s_SamplesPerPixelOfLastFrame });
+    workload.passes.push_back({ kTraceScope, "ray", pixelCount });
     workload.passes.push_back({ kAccumulationScope, "pixel", pixelCount });
-    workload.conditions.push_back({ "Specular Rays per Pixel", std::to_string(s_SamplesPerPixelOfLastFrame) });
     workload.conditions.push_back({ "Max Accumulated Frames", std::to_string(s_MaxAccumulatedFramesOfLastFrame) });
 }
