@@ -164,6 +164,7 @@
     <None Include="Raytracing\HitSurface.hlsli" />
     <None Include="Raytracing\SurfaceRayOrigin.hlsli" />
     <None Include="Raytracing\SurfaceRay.hlsli" />
+    <None Include="Raytracing\RayHitDistance.hlsli" />
     <None Include="Raytracing\LocalLightReflection.hlsli" />
     <None Include="Raytracing\CameraRays.hlsli" />
     <None Include="Raytracing\EmissiveTriangles.hlsli" />

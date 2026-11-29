@@ -1,6 +1,7 @@
 #include "Model/DynamicGI/ProbeDistanceLine.hlsli"
 #include "Model/DynamicGI/ProbeGuide.hlsli"
 #include "Model/DynamicGI/ProbePositions.hlsli"
+#include "Model/Raytracing/RayHitDistance.hlsli"
 
 Texture2D<float2> ProbesDistance : register(t0);
 Texture2D<float4> RaySamples : register(t1);

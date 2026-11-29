@@ -24,13 +24,6 @@ float GetProbeRayMaxDistance(IrradianceProbeGrid grid)
     return kProbeRayMaxDistancePerSpacing * length(grid.spacing);
 }
 
-static const float kProbeRayMissDistance = 1e30;
-
-bool HitsAnything(float hitDistance)
-{
-    return hitDistance < kProbeRayMissDistance;
-}
-
 float GetProbeRayKeptDistance(IrradianceProbeGrid grid, float hitDistance)
 {
     return min(hitDistance, GetProbeRayMaxDistance(grid));

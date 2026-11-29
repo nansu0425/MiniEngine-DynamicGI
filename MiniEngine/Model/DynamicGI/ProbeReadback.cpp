@@ -46,7 +46,7 @@ namespace
         ProbeReadback::ProbeRaysReadback readback;
     };
 
-    constexpr float kProbeRayMissDistance = 1e30f;
+    constexpr float kRayMissDistance = 1e30f;
 
     __declspec(align(16)) struct CensusConstants
     {
@@ -90,7 +90,7 @@ namespace
                 .direction = DirectX::XMFLOAT3(weightedDirection.x, weightedDirection.y, weightedDirection.z),
                 .weight = weightedDirection.w,
                 .radiance = DirectX::XMFLOAT3(sample.x, sample.y, sample.z),
-                .hitDistance = sample.w < kProbeRayMissDistance ? std::optional<float>(sample.w) : std::nullopt,
+                .hitDistance = sample.w < kRayMissDistance ? std::optional<float>(sample.w) : std::nullopt,
             });
         }
         s_RayReadback.Unmap();

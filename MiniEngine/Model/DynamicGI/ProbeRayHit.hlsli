@@ -2,6 +2,7 @@
 #define __PROBE_RAY_HIT_HLSLI__
 
 #include "Model/DynamicGI/ProbeRays.hlsli"
+#include "Model/Raytracing/RayHitDistance.hlsli"
 #include "Model/Raytracing/RaytracingScene.hlsli"
 
 bool TraceUnclampedProbeRayHit(float3 origin, float3 direction, out RayHit rayHit, out float hitDistance)
@@ -10,10 +11,10 @@ bool TraceUnclampedProbeRayHit(float3 origin, float3 direction, out RayHit rayHi
     ray.Origin = origin;
     ray.Direction = direction;
     ray.TMin = 0.0;
-    ray.TMax = kProbeRayMissDistance;
+    ray.TMax = kRayMissDistance;
 
     const bool hit = TraceClosestHit(ray, RAY_FLAG_NONE, rayHit);
-    hitDistance = hit ? rayHit.t : kProbeRayMissDistance;
+    hitDistance = hit ? rayHit.t : kRayMissDistance;
     return hit;
 }
 
