@@ -28,11 +28,10 @@ float3 GetHitProbeIrradiance(HitSurface surface, ProbeIrradianceLookup probes)
     return SampleWeightedIrradianceProbes(probes.weighting, probes.volume, probes.linearClamp, lookupSurface);
 }
 
-float3 GetHitReflectedRadiance(HitSurface surface, GltfBrdfInput brdf, GILights lights, Texture2D<float> shadowMap, SamplerComparisonState shadowMapSampler,
-    ProbeIrradianceLookup probes)
+float3 GetHitReflectedRadiance(HitSurface surface, GltfBrdfInput brdf, GILights lights, float directionalLightVisibility, ProbeIrradianceLookup probes)
 {
     const float3 indirectRadiance = kPi * EvaluateGltfDiffuseLobeForIrradiance(brdf) * GetHitProbeIrradiance(surface, probes);
-    const float3 directRadiance = GetHitDirectRadiance(surface, brdf, lights, shadowMap, shadowMapSampler);
+    const float3 directRadiance = GetHitDirectRadiance(surface, brdf, lights, directionalLightVisibility);
     return directRadiance + indirectRadiance;
 }
 

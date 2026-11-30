@@ -14,6 +14,7 @@
 #include "Model/Renderer/Common.hlsli"
 #include "Model/Renderer/RasterMaterial.hlsli"
 #include "Model/Renderer/SurfaceRadiance.hlsli"
+#include "Core/Shaders/SurfaceShading.hlsli"
 #include "Core/Shaders/SceneLights.hlsli"
 
 Texture2D<float> texShadow			    : register(t13);
@@ -36,8 +37,8 @@ float4 main(VSOutput vsOutput, bool isFrontFace : SV_IsFrontFace) : SV_Target0
     // indirect light
     const float3 indirectRadiance = indirectRadianceTexture[uint2(vsOutput.position.xy)];
 
-    const float3 outgoingRadiance = GetOutgoingRadiance(surface, view, vsOutput.shadowCoord, texShadow, shadowSampler,
-        Lights, indirectRadiance);
+    const float directionalLightVisibility = GetDirectionalLightVisibility(texShadow, shadowSampler, vsOutput.shadowCoord, surface.vertexNormal, Lights.directionalLightDirection);
+    const float3 outgoingRadiance = GetOutgoingRadiance(surface, view, directionalLightVisibility, Lights, indirectRadiance);
 
     return float4(outgoingRadiance, surface.baseColor.a);
 }

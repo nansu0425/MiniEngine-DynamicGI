@@ -58,7 +58,8 @@ SpecularRaySample TraceSpecularRay(RayDesc ray)
     const HitSurface surface = GetHitSurface(rayHit, kSharpestTextureLod);
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -ray.Direction);
     const ProbeIrradianceLookup probes = GetProbeIrradianceLookupOfPoint(surface.position);
-    sample.radiance = surface.emissive + GetHitReflectedRadiance(surface, brdf, Lights, ShadowMap, ShadowMapSampler, probes);
+    const float directionalLightVisibility = GetHitShadowMapVisibility(surface, Lights, ShadowMap, ShadowMapSampler);
+    sample.radiance = surface.emissive + GetHitReflectedRadiance(surface, brdf, Lights, directionalLightVisibility, probes);
     sample.hitDistance = rayHit.t;
     return sample;
 }

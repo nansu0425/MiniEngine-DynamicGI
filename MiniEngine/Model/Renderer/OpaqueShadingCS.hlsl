@@ -1,5 +1,6 @@
 #include "Model/Renderer/GBufferTextures.hlsli"
 #include "Model/Renderer/SurfaceRadiance.hlsli"
+#include "Core/Shaders/SurfaceShading.hlsli"
 #include "Core/Shaders/IrradianceProbes.hlsli"
 #include "Core/Shaders/SceneLights.hlsli"
 #include "Model/Raytracing/LocalLightReflection.hlsli"
@@ -89,7 +90,8 @@ float3 GetSceneColor(RasterSurface surface, uint2 pixel)
         return indirectRadiance;
 
     const float3 shadowCoord = mul(ShadowMatrix, float4(surface.position, 1.0)).xyz;
-    return GetOutgoingRadiance(surface, view, shadowCoord, ShadowMap, ShadowMapSampler, Lights, indirectRadiance) + GetLocalLightsRadiance(surface, view);
+    const float directionalLightVisibility = GetDirectionalLightVisibility(ShadowMap, ShadowMapSampler, shadowCoord, surface.vertexNormal, Lights.directionalLightDirection);
+    return GetOutgoingRadiance(surface, view, directionalLightVisibility, Lights, indirectRadiance) + GetLocalLightsRadiance(surface, view);
 }
 
 [numthreads(8, 8, 1)]
