@@ -73,7 +73,7 @@ namespace Renderer
     void SetScreenIndirectIrradiance(const ColorBuffer* irradiance);
     struct IndirectSpecular
     {
-        const ColorBuffer* accumulatedDemodulatedTracedRadiance = nullptr;
+        const ColorBuffer* demodulatedTracedRadiance = nullptr;
         float traceBelowRoughness = 0.0f;
         float probeAboveRoughness = 0.0f;
     };
