@@ -106,6 +106,7 @@
     <ClInclude Include="DynamicGI\ProbeReadback.h" />
     <ClInclude Include="DynamicGI\ProbeRelocation.h" />
     <ClInclude Include="DynamicGI\ProbeWeighting.h" />
+    <ClInclude Include="DynamicGI\SpikeLimit.h" />
     <ClInclude Include="DynamicGI\ProbeVisualization.h" />
     <ClInclude Include="Renderer\IrradianceProbeGrid.h" />
     <ClInclude Include="Lights\SceneLights.h" />
@@ -180,6 +181,7 @@
     <None Include="DynamicGI\ProbeLookupSurface.hlsli" />
     <None Include="DynamicGI\ProbeVisibility.hlsli" />
     <None Include="DynamicGI\SameSurface.hlsli" />
+    <None Include="DynamicGI\SpikeLimit.hlsli" />
     <None Include="DynamicGI\ProbeFacing.hlsli" />
     <None Include="DynamicGI\ProbeClassification.hlsli" />
     <None Include="DynamicGI\ProbeRelocation.hlsli" />

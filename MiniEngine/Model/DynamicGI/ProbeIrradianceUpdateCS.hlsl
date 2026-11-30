@@ -1,14 +1,14 @@
 #include "Model/DynamicGI/ProbeRays.hlsli"
 #include "Model/DynamicGI/ProbeEmissiveSamples.hlsli"
 #include "Model/DynamicGI/ProbePositions.hlsli"
+#include "Model/DynamicGI/SpikeLimit.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/ShaderUtility.hlsli"
 
 cbuffer Constants : register(b0)
 {
     float BlendWeight;
-    float SpikeLimitSigmas;
-    float SpikeLimitFloor;
+    SpikeLimit SpikeLimiting;
     ProbeEmissiveSampling EmissiveSampling;
     ProbeRays Rays;
 };
@@ -66,18 +66,6 @@ StoredIrradiance GetStoredIrradiance(uint2 texel)
     return storedIrradiance;
 }
 
-float3 LimitSpike(float3 irradiance, StoredIrradiance stored)
-{
-    if (SpikeLimitSigmas <= 0.0)
-        return irradiance;
-
-    const float meanLuminance = RGBToLuminance(stored.irradiance);
-    const float luminanceDeviation = sqrt(max(0.0, stored.squaredLuminance - meanLuminance * meanLuminance));
-    const float largestLuminance = max(meanLuminance + SpikeLimitSigmas * luminanceDeviation, SpikeLimitFloor);
-    const float luminance = RGBToLuminance(irradiance);
-    return luminance > largestLuminance ? irradiance * (largestLuminance / luminance) : irradiance;
-}
-
 [numthreads(kProbeIrradianceTexelsPerSide, kProbeIrradianceTexelsPerSide, 1)]
 void main(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID)
 {
@@ -87,7 +75,7 @@ void main(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID)
 
     const uint2 texel = GetProbeAtlasTexel(Rays.grid, kProbeIrradianceTexelsPerSide, GetProbeCoordinate(Rays.grid, probe), GTid.xy);
     const StoredIrradiance stored = GetStoredIrradiance(texel);
-    const float3 limitedIrradiance = LimitSpike(irradiance, stored);
+    const float3 limitedIrradiance = LimitSpike(SpikeLimiting, MakeLuminanceMoments(stored.irradiance, stored.squaredLuminance), irradiance);
     const float limitedLuminance = RGBToLuminance(limitedIrradiance);
     const float3 blendedIrradiance = lerp(stored.irradiance, limitedIrradiance, BlendWeight);
     const float blendedSquaredLuminance = lerp(stored.squaredLuminance, limitedLuminance * limitedLuminance, BlendWeight);

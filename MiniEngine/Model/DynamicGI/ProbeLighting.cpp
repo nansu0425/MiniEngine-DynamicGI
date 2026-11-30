@@ -139,8 +139,7 @@ namespace
     __declspec(align(16)) struct IrradianceUpdateConstants
     {
         float blendWeight;
-        float spikeLimitSigmas;
-        float spikeLimitFloor;
+        SpikeLimit::Constants spikeLimit;
         ProbeEmissiveSampling emissiveSampling;
         ProbeRays rays;
     };
@@ -659,8 +658,7 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
 
         const IrradianceUpdateConstants irradianceConstants = {
             .blendWeight = blendWeight,
-            .spikeLimitSigmas = settings.spikeLimit.enabled && keepsOldIrradiance ? settings.spikeLimit.sigmas : 0.0f,
-            .spikeLimitFloor = settings.spikeLimit.floor,
+            .spikeLimit = SpikeLimit::DescribeConstants(settings.spikeLimit, keepsOldIrradiance),
             .emissiveSampling = emissiveSampling,
             .rays = rays,
         };

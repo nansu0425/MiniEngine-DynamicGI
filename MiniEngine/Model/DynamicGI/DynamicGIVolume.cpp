@@ -45,6 +45,13 @@ namespace
         return AxisAlignedBox(center - halfSize, center + halfSize);
     }
 
+    SpikeLimit::Settings ClampSettings(SpikeLimit::Settings settings)
+    {
+        settings.sigmas = std::max(kMinSpikeLimitSigmas, std::min(settings.sigmas, kMaxSpikeLimitSigmas));
+        settings.floor = std::max(0.0f, settings.floor);
+        return settings;
+    }
+
     ProbeLighting::Settings ClampSettings(ProbeLighting::Settings settings)
     {
         for (uint32_t& count : settings.probeCounts)
@@ -53,8 +60,7 @@ namespace
         settings.guidedRaysPerProbe = std::min(settings.guidedRaysPerProbe, kMaxGuidedRaysPerProbe);
         settings.emissiveSamplesPerProbe = std::min(settings.emissiveSamplesPerProbe, kMaxEmissiveSamplesPerProbe);
         settings.hysteresis = std::max(0.0f, std::min(settings.hysteresis, kMaxHysteresis));
-        settings.spikeLimit.sigmas = std::max(kMinSpikeLimitSigmas, std::min(settings.spikeLimit.sigmas, kMaxSpikeLimitSigmas));
-        settings.spikeLimit.floor = std::max(0.0f, settings.spikeLimit.floor);
+        settings.spikeLimit = ClampSettings(settings.spikeLimit);
         settings.distanceSharpness = std::max(1.0f, std::min(settings.distanceSharpness, kMaxDistanceSharpness));
         settings.distanceTexelsPerSide = std::max(1u, std::min(settings.distanceTexelsPerSide, kMaxDistanceTexelsPerSide));
         settings.backFaceDistanceScale = std::max(0.0f, std::min(settings.backFaceDistanceScale, 1.0f));
