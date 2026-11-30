@@ -168,6 +168,7 @@
     <None Include="Raytracing\SurfaceRay.hlsli" />
     <None Include="Raytracing\RayHitDistance.hlsli" />
     <None Include="Raytracing\LocalLightReflection.hlsli" />
+    <None Include="Raytracing\DirectionalLightVisibility.hlsli" />
     <None Include="Raytracing\CameraRays.hlsli" />
     <None Include="Raytracing\EmissiveTriangles.hlsli" />
     <None Include="DynamicGI\ProbeEmissiveSamples.hlsli" />

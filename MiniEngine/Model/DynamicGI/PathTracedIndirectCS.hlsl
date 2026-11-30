@@ -2,6 +2,7 @@
 #include "Model/DynamicGI/HitLighting.hlsli"
 #include "Model/Raytracing/HitSurface.hlsli"
 #include "Model/Raytracing/SurfaceRay.hlsli"
+#include "Model/Raytracing/DirectionalLightVisibility.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/Random.hlsli"
 
@@ -26,10 +27,7 @@ static const uint kFirstRussianRouletteHit = 3;
 
 float3 ReflectDirectionalLight(HitSurface surface, GltfBrdfInput brdf)
 {
-    if (all(Lights.sceneLights.directionalLightIlluminance == 0.0))
-        return 0.0;
-    RayDesc ray;
-    if (!DescribeSurfaceRay(surface.position, surface.geometryNormal, Lights.sceneLights.directionalLightDirection, ray) || IsOccluded(ray, kCullSingleSidedBackFaces))
+    if (all(Lights.sceneLights.directionalLightIlluminance == 0.0) || !IsDirectionalLightVisible(surface, Lights.sceneLights.directionalLightDirection))
         return 0.0;
     return EvaluateGltfBrdf(brdf, Lights.sceneLights.directionalLightDirection) * Lights.sceneLights.directionalLightIlluminance * max(0.0, dot(surface.shadingNormal, Lights.sceneLights.directionalLightDirection));
 }
