@@ -1156,6 +1156,7 @@ void DynamicGI::Initialize(void)
     for (uint32_t i = 0; i < RayTracedSpecular::kNumHistories; ++i)
     {
         TextureViewer::AddTexture(std::format("Ray Traced Specular Demodulated Radiance History {}", i), RayTracedSpecular::GetDemodulatedRadianceHistory(i));
+        TextureViewer::AddTexture(std::format("Ray Traced Specular Squared Luminance History {}", i), RayTracedSpecular::GetSquaredLuminanceHistory(i));
         TextureViewer::AddTexture(std::format("Ray Traced Specular Geometry History {}", i), RayTracedSpecular::GetGeometryHistory(i));
     }
     TextureViewer::AddTexture("Ray Traced Specular Filtered Demodulated Radiance", RayTracedSpecular::GetFilteredDemodulatedSpecularRadiance());

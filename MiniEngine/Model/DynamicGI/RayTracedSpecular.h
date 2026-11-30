@@ -3,12 +3,19 @@
 #include "Model/DynamicGI/GIFrameInputs.h"
 #include "Model/DynamicGI/GIProfiling.h"
 #include "Model/DynamicGI/ProbeLighting.h"
+#include "Model/DynamicGI/SpikeLimit.h"
 
 class ColorBuffer;
 class ComputeContext;
 
 namespace RayTracedSpecular
 {
+    struct SpikeLimiting
+    {
+        SpikeLimit::Settings limit;
+        uint32_t minFrames = 4;
+    };
+
     struct NeighborRayReuse
     {
         bool enabled = true;
@@ -34,6 +41,7 @@ namespace RayTracedSpecular
         uint32_t maxAccumulatedFrames = 16;
         float historyMaxPlaneDistance = 0.01f;
         float historyMinNormalCosine = 0.9f;
+        SpikeLimiting spikeLimiting;
         NeighborRayReuse reuse;
         SpatialFilter filter;
     };
@@ -61,6 +69,7 @@ namespace RayTracedSpecular
     ColorBuffer& GetFilteredDemodulatedSpecularRadiance(void);
     ColorBuffer& GetPartlyFilteredDemodulatedSpecularRadiance(void);
     ColorBuffer& GetDemodulatedRadianceHistory(uint32_t index);
+    ColorBuffer& GetSquaredLuminanceHistory(uint32_t index);
     ColorBuffer& GetGeometryHistory(uint32_t index);
 
     void ListResources(std::vector<GIProfiling::Resource>& resources);

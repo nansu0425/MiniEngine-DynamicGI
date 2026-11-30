@@ -86,6 +86,9 @@ namespace
         settings.maxAccumulatedFrames = std::max(1u, std::min(settings.maxAccumulatedFrames, kMaxAccumulatedSpecularFrames));
         settings.historyMaxPlaneDistance = std::max(0.0f, std::min(settings.historyMaxPlaneDistance, 1.0f));
         settings.historyMinNormalCosine = std::max(0.0f, std::min(settings.historyMinNormalCosine, 1.0f));
+        RayTracedSpecular::SpikeLimiting& spikeLimiting = settings.spikeLimiting;
+        spikeLimiting.limit = ClampSettings(spikeLimiting.limit);
+        spikeLimiting.minFrames = std::max(1u, std::min(spikeLimiting.minFrames, settings.maxAccumulatedFrames));
         RayTracedSpecular::NeighborRayReuse& reuse = settings.reuse;
         reuse.samples = std::max(1u, std::min(reuse.samples, kMaxReuseSamples));
         reuse.radius = std::max(1u, std::min(reuse.radius, kMaxReuseRadius));
@@ -230,6 +233,26 @@ namespace
             "or halfway to what lies behind it if that is nearer. A probe the move would take beyond Max Probe Offset stays. 0 moves none.");
     }
 
+    void ShowSpikeLimitingSettings(RayTracedSpecular::SpikeLimiting& spikeLimiting)
+    {
+        ImGui::Checkbox("Limit Specular Spikes", &spikeLimiting.limit.enabled);
+        ImGui::SetItemTooltip("Scales down the traced light of a frame that is much brighter than a pixel's earlier frames usually are before the pixel averages it in, "
+            "so a single ray that hits a bright point cannot make the pixel flash over the frames that follow. "
+            "Each pixel keeps the mean and the deviation of the luminance of the frames it averaged, "
+            "and a frame may be as bright as the mean plus Specular Spike Limit Sigmas deviations. Light that stays brighter raises the deviation and gets through "
+            "over the frames. The light scaled away is lost. A pixel that has averaged fewer than Specular Spike Limit Min Frames frames is not limited.");
+        ImGui::BeginDisabled(!spikeLimiting.limit.enabled);
+        ImGui::SliderFloat("Specular Spike Limit Sigmas", &spikeLimiting.limit.sigmas, kMinSpikeLimitSigmas, kMaxSpikeLimitSigmas);
+        ImGui::SetItemTooltip("How many deviations above the mean luminance of a pixel's frames a frame may be. Lower values cut more flashes and lose more light.");
+        ImGui::DragFloat("Specular Spike Limit Floor", &spikeLimiting.limit.floor, 0.001f, 0.0f, FLT_MAX, "%.4f");
+        ImGui::SetItemTooltip("The luminance Limit Specular Spikes never limits a frame below, so a pixel whose frames traced no light can still brighten.");
+        const uint32_t step = 1;
+        ImGui::InputScalar("Specular Spike Limit Min Frames", ImGuiDataType_U32, &spikeLimiting.minFrames, &step);
+        ImGui::SetItemTooltip("Fewest frames a pixel must have averaged before its next frame is limited, so the mean and the deviation come from enough frames. "
+            "It stays at or below Max Accumulated Frames.");
+        ImGui::EndDisabled();
+    }
+
     void ShowReuseSettings(RayTracedSpecular::NeighborRayReuse& reuse)
     {
         ImGui::Checkbox("Reuse Neighbor Rays", &reuse.enabled);
@@ -300,6 +323,7 @@ namespace
         ImGui::SliderFloat("History Min Normal Cosine", &specular.historyMinNormalCosine, 0.0f, 1.0f);
         ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the cosine between the geometry normals of the point "
             "and of the pixel's surface is above this. 1 keeps nothing, so no frames are accumulated.");
+        ShowSpikeLimitingSettings(specular.spikeLimiting);
         ShowReuseSettings(specular.reuse);
         ShowSpatialFilterSettings(specular.filter);
         ImGui::EndDisabled();
@@ -313,6 +337,7 @@ DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox(
         "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
         "Ray Traced Specular", "Trace Below Roughness", "Probe Above Roughness",
         "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine",
+        "Limit Specular Spikes", "Specular Spike Limit Sigmas", "Specular Spike Limit Floor", "Specular Spike Limit Min Frames",
         "Reuse Neighbor Rays", "Reuse Samples", "Reuse Radius", "Reuse Max Plane Distance", "Reuse Min Normal Cosine",
         "Spatial Filter", "Spatial Filter Levels", "Spatial Filter Max Plane Distance", "Spatial Filter Min Normal Cosine" }),
     m_FindModelBounds(std::move(findModelBounds))
@@ -378,6 +403,10 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Max Accumulated Frames"] = std::to_string(m_Specular.maxAccumulatedFrames);
     values["History Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.historyMaxPlaneDistance);
     values["History Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.historyMinNormalCosine);
+    values["Limit Specular Spikes"] = SettingValues::FormatFlag(m_Specular.spikeLimiting.limit.enabled);
+    values["Specular Spike Limit Sigmas"] = MeasurementConditions::FormatFloat(m_Specular.spikeLimiting.limit.sigmas);
+    values["Specular Spike Limit Floor"] = MeasurementConditions::FormatFloat(m_Specular.spikeLimiting.limit.floor);
+    values["Specular Spike Limit Min Frames"] = std::to_string(m_Specular.spikeLimiting.minFrames);
     values["Reuse Neighbor Rays"] = SettingValues::FormatFlag(m_Specular.reuse.enabled);
     values["Reuse Samples"] = std::to_string(m_Specular.reuse.samples);
     values["Reuse Radius"] = std::to_string(m_Specular.reuse.radius);
@@ -437,6 +466,10 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadUInt(values, "Max Accumulated Frames", specular.maxAccumulatedFrames);
     SettingValues::ReadFloat(values, "History Max Plane Distance", specular.historyMaxPlaneDistance);
     SettingValues::ReadFloat(values, "History Min Normal Cosine", specular.historyMinNormalCosine);
+    SettingValues::ReadFlag(values, "Limit Specular Spikes", specular.spikeLimiting.limit.enabled);
+    SettingValues::ReadFloat(values, "Specular Spike Limit Sigmas", specular.spikeLimiting.limit.sigmas);
+    SettingValues::ReadFloat(values, "Specular Spike Limit Floor", specular.spikeLimiting.limit.floor);
+    SettingValues::ReadUInt(values, "Specular Spike Limit Min Frames", specular.spikeLimiting.minFrames);
     SettingValues::ReadFlag(values, "Reuse Neighbor Rays", specular.reuse.enabled);
     SettingValues::ReadUInt(values, "Reuse Samples", specular.reuse.samples);
     SettingValues::ReadUInt(values, "Reuse Radius", specular.reuse.radius);
