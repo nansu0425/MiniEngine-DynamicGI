@@ -73,7 +73,9 @@ void main(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID)
     const float3 texelDirection = GetProbeTexelDirection(kProbeIrradianceTexelsPerSide, GTid.xy);
     const float3 irradiance = EstimateIrradianceFromRaySamples(probe, texelDirection) + EstimateIrradianceFromEmissiveSamples(probe, texelDirection);
 
-    const uint2 texel = GetProbeAtlasTexel(Rays.grid, kProbeIrradianceTexelsPerSide, GetProbeCoordinate(Rays.grid, probe), GTid.xy);
+    uint2 atlasSize;
+    ProbesIrradiance.GetDimensions(atlasSize.x, atlasSize.y);
+    const uint2 texel = GetProbeAtlasTexel(atlasSize.x, kProbeIrradianceTexelsPerSide, probe, GTid.xy);
     const StoredIrradiance stored = GetStoredIrradiance(texel);
     const float3 limitedIrradiance = LimitSpike(SpikeLimiting, MakeLuminanceMoments(stored.irradiance, stored.squaredLuminance), irradiance);
     const float limitedLuminance = RGBToLuminance(limitedIrradiance);

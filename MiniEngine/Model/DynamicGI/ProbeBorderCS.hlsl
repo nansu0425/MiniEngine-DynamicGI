@@ -3,7 +3,6 @@
 cbuffer Constants : register(b0)
 {
     uint TexelsPerSide;
-    IrradianceProbeGrid Grid;
 };
 
 RWTexture2D<float4> ProbesAtlas : register(u0);
@@ -26,6 +25,8 @@ void main(uint3 DTid : SV_DispatchThreadID)
     if (any(tileTexel > last) || all(and(tileTexel != 0, tileTexel != last)))
         return;
 
-    const uint2 tileOrigin = GetProbeTileOrigin(Grid, TexelsPerSide, GetProbeCoordinate(Grid, DTid.z));
+    uint2 atlasSize;
+    ProbesAtlas.GetDimensions(atlasSize.x, atlasSize.y);
+    const uint2 tileOrigin = GetProbeTileOrigin(atlasSize.x, TexelsPerSide, DTid.z);
     ProbesAtlas[tileOrigin + tileTexel] = ProbesAtlas[tileOrigin + GetBorderSource(tileTexel, last)];
 }

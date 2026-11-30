@@ -190,7 +190,6 @@ namespace
     __declspec(align(16)) struct BorderConstants
     {
         uint32_t texelsPerSide;
-        IrradianceProbeGrid grid;
     };
 
     __declspec(align(16)) struct ScreenConstants
@@ -239,10 +238,17 @@ namespace
         return texelsPerSide + 2 * kProbeTileBorderTexels;
     }
 
+    uint32_t GetProbeAtlasTilesPerRow(const IrradianceProbeGrid& grid)
+    {
+        return grid.counts[0] * grid.counts[1];
+    }
+
     void CreateProbeAtlas(ColorBuffer& atlas, const wchar_t* name, const IrradianceProbeGrid& grid, uint32_t texelsPerSide, DXGI_FORMAT format)
     {
         const uint32_t tileSize = GetProbeTileSize(texelsPerSide);
-        atlas.Create(name, grid.counts[0] * grid.counts[1] * tileSize, grid.counts[2] * tileSize, 1, format);
+        const uint32_t tilesPerRow = GetProbeAtlasTilesPerRow(grid);
+        const uint32_t rows = DivideByMultiple(GetProbeCount(grid), tilesPerRow);
+        atlas.Create(name, tilesPerRow * tileSize, rows * tileSize, 1, format);
     }
 
     uint32_t GetRaysPerProbe(void)
@@ -349,7 +355,7 @@ namespace
 
     void CopyProbeTileBorders(ComputeContext& context, ColorBuffer& atlas, uint32_t texelsPerSide)
     {
-        const BorderConstants constants = { .texelsPerSide = texelsPerSide, .grid = s_Grid };
+        const BorderConstants constants = { .texelsPerSide = texelsPerSide };
         const uint32_t tileSize = GetProbeTileSize(texelsPerSide);
         context.SetDynamicConstantBufferView(kUpdateConstants, sizeof(constants), &constants);
         context.SetDynamicDescriptor(kUpdateOutputs, 0, atlas.GetUAV());

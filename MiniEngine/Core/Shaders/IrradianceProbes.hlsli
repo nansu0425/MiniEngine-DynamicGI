@@ -54,14 +54,16 @@ uint GetProbeTileSize(uint texelsPerSide)
     return texelsPerSide + 2 * kProbeTileBorderTexels;
 }
 
-uint2 GetProbeTileOrigin(IrradianceProbeGrid grid, uint texelsPerSide, uint3 coordinate)
+uint2 GetProbeTileOrigin(uint atlasWidth, uint texelsPerSide, uint probe)
 {
-    return uint2(coordinate.x + coordinate.y * grid.counts.x, coordinate.z) * GetProbeTileSize(texelsPerSide);
+    const uint tileSize = GetProbeTileSize(texelsPerSide);
+    const uint tilesPerRow = atlasWidth / tileSize;
+    return uint2(probe % tilesPerRow, probe / tilesPerRow) * tileSize;
 }
 
-uint2 GetProbeAtlasTexel(IrradianceProbeGrid grid, uint texelsPerSide, uint3 coordinate, uint2 probeTexel)
+uint2 GetProbeAtlasTexel(uint atlasWidth, uint texelsPerSide, uint probe, uint2 probeTexel)
 {
-    return GetProbeTileOrigin(grid, texelsPerSide, coordinate) + kProbeTileBorderTexels + probeTexel;
+    return GetProbeTileOrigin(atlasWidth, texelsPerSide, probe) + kProbeTileBorderTexels + probeTexel;
 }
 
 float3 GetProbeTexelDirection(uint texelsPerSide, uint2 probeTexel)
@@ -69,21 +71,19 @@ float3 GetProbeTexelDirection(uint texelsPerSide, uint2 probeTexel)
     return DecodeOctahedral((float2(probeTexel) + 0.5) / texelsPerSide);
 }
 
-float2 GetProbeAtlasSize(IrradianceProbeGrid grid, uint texelsPerSide)
+float2 GetProbeAtlasUV(uint2 atlasSize, uint texelsPerSide, uint probe, float3 direction)
 {
-    return float2(grid.counts.x * grid.counts.y, grid.counts.z) * GetProbeTileSize(texelsPerSide);
-}
-
-float2 GetProbeAtlasUV(IrradianceProbeGrid grid, uint texelsPerSide, uint3 coordinate, float3 direction)
-{
-    const float2 texel = float2(GetProbeTileOrigin(grid, texelsPerSide, coordinate)) + kProbeTileBorderTexels +
+    const float2 texel = float2(GetProbeTileOrigin(atlasSize.x, texelsPerSide, probe)) + kProbeTileBorderTexels +
         EncodeOctahedral(direction) * texelsPerSide;
-    return texel / GetProbeAtlasSize(grid, texelsPerSide);
+    return texel / float2(atlasSize);
 }
 
 float3 SampleProbeIrradiance(Texture2D<float4> atlas, SamplerState linearClamp, IrradianceProbeGrid grid, uint3 coordinate, float3 direction)
 {
-    return atlas.SampleLevel(linearClamp, GetProbeAtlasUV(grid, kProbeIrradianceTexelsPerSide, coordinate, direction), 0.0).rgb;
+    uint2 atlasSize;
+    atlas.GetDimensions(atlasSize.x, atlasSize.y);
+    const float2 uv = GetProbeAtlasUV(atlasSize, kProbeIrradianceTexelsPerSide, GetProbeIndex(grid, coordinate), direction);
+    return atlas.SampleLevel(linearClamp, uv, 0.0).rgb;
 }
 
 static const uint kNumProbeCorners = 8;

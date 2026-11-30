@@ -32,7 +32,9 @@ ProbeDistanceSample SampleProbeDistance(ProbeVolume volume, SamplerState linearC
     const float3 fromProbe = position - GetProbePosition(volume.positions, coordinate);
     ProbeDistanceSample result;
     result.distance = length(fromProbe);
-    const float2 uv = GetProbeAtlasUV(volume.positions.grid, volume.distanceAtlas.texelsPerSide, coordinate, fromProbe / result.distance);
+    uint2 atlasSize;
+    volume.distanceAtlas.moments.GetDimensions(atlasSize.x, atlasSize.y);
+    const float2 uv = GetProbeAtlasUV(atlasSize, volume.distanceAtlas.texelsPerSide, GetProbeIndex(volume.positions.grid, coordinate), fromProbe / result.distance);
     result.moments = volume.distanceAtlas.moments.SampleLevel(linearClamp, uv, 0.0);
     return result;
 }

@@ -40,6 +40,8 @@ void main(uint3 DTid : SV_DispatchThreadID)
     }
     const float2 moments = weightSum > 0.0 ? weightedMoments / weightSum : 0.0;
 
-    const uint2 texel = GetProbeAtlasTexel(Rays.grid, DistanceTexelsPerSide, GetProbeCoordinate(Rays.grid, probe), probeTexel);
+    uint2 atlasSize;
+    ProbesDistance.GetDimensions(atlasSize.x, atlasSize.y);
+    const uint2 texel = GetProbeAtlasTexel(atlasSize.x, DistanceTexelsPerSide, probe, probeTexel);
     ProbesDistance[texel] = lerp(ProbesDistance[texel], moments, BlendWeight);
 }

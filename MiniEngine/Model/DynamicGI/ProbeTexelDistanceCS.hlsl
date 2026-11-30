@@ -17,9 +17,12 @@ void main(uint3 DTid : SV_DispatchThreadID)
     if (any(probeTexel >= DistanceTexelsPerSide))
         return;
 
-    const uint3 coordinate = GetProbeCoordinate(Grid, DTid.z);
+    const uint probe = DTid.z;
     RayHit rayHit;
     float distance;
-    TraceProbeRayHit(Grid, GetProbePosition(MakeProbePositions(Grid, ProbesOffset), coordinate), GetProbeTexelDirection(DistanceTexelsPerSide, probeTexel), rayHit, distance);
-    ProbesTexelDistance[GetProbeAtlasTexel(Grid, DistanceTexelsPerSide, coordinate, probeTexel)] = distance;
+    TraceProbeRayHit(Grid, GetProbePosition(MakeProbePositions(Grid, ProbesOffset), GetProbeCoordinate(Grid, probe)), GetProbeTexelDirection(DistanceTexelsPerSide, probeTexel), rayHit,
+        distance);
+    uint2 atlasSize;
+    ProbesTexelDistance.GetDimensions(atlasSize.x, atlasSize.y);
+    ProbesTexelDistance[GetProbeAtlasTexel(atlasSize.x, DistanceTexelsPerSide, probe, probeTexel)] = distance;
 }

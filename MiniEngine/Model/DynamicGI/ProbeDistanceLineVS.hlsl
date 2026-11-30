@@ -98,7 +98,9 @@ ProbeDistanceLineVertex main(uint vertexID : SV_VertexID, uint lineIndex : SV_In
     if (Lines != kProbeDistanceLinesOfRaySamples)
     {
         const uint2 probeTexel = uint2(lineIndex % DistanceTexelsPerSide, lineIndex / DistanceTexelsPerSide);
-        const uint2 atlasTexel = GetProbeAtlasTexel(Grid, DistanceTexelsPerSide, coordinate, probeTexel);
+        uint2 atlasSize;
+        ProbesDistance.GetDimensions(atlasSize.x, atlasSize.y);
+        const uint2 atlasTexel = GetProbeAtlasTexel(atlasSize.x, DistanceTexelsPerSide, Probe, probeTexel);
         direction = GetProbeTexelDirection(DistanceTexelsPerSide, probeTexel);
         const bool isMean = Lines == kProbeDistanceLinesOfTexelMeans;
         distance = isMean ? ProbesDistance[atlasTexel].x : ProbesTexelDistance[atlasTexel];
