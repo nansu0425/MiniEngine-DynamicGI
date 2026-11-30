@@ -117,7 +117,7 @@ namespace
     void ReadBackRaysOfLastUpdate(std::optional<uint32_t> probe)
     {
         const ProbeLighting::Probes probes = ProbeLighting::GetProbes();
-        if (!probe || s_PendingRays || ProbeLighting::GetProgress().updates == 0 || *probe >= GetProbeCount(probes.grid))
+        if (!probe || s_PendingRays || ProbeLighting::GetProgress().updates == 0 || *probe >= probes.volumes.probeCount)
             return;
         if (s_Rays && AreRaysOfLastUpdate(*s_Rays, *probe))
             return;
@@ -159,7 +159,7 @@ namespace
         const ProbeLighting::Probes probes = ProbeLighting::GetProbes();
         ComputeContext& context = ComputeContext::Begin(L"Probe Offset Readback");
         context.ReadbackTexture(s_OffsetReadback, probes.offset);
-        s_PendingOffsets = PendingOffsets{ context.Finish(), GetProbeCount(probes.grid) };
+        s_PendingOffsets = PendingOffsets{ context.Finish(), probes.volumes.probeCount };
         s_ResetsOfReadOffsets = resets;
     }
 
@@ -245,18 +245,18 @@ void ProbeReadback::Update(std::optional<uint32_t> probeOfWatchedRays)
     CountRequestedCensus();
 }
 
-Math::Vector3 ProbeReadback::GetProbePosition(const IrradianceProbeGrid& grid, uint32_t probe)
+Math::Vector3 ProbeReadback::GetProbePosition(const ProbeVolumeList& volumes, uint32_t probe)
 {
-    const Math::Vector3 position = GetProbeGridPosition(grid, probe);
-    const std::optional<ProbeRelocationReadback> relocation = FindProbeRelocation(grid, probe);
+    const Math::Vector3 position = GetProbeGridPosition(FindVolumeOfProbe(volumes, probe).grid, probe);
+    const std::optional<ProbeRelocationReadback> relocation = FindProbeRelocation(volumes, probe);
     if (!relocation)
         return position;
     return position + Math::Vector3(relocation->offset.x, relocation->offset.y, relocation->offset.z);
 }
 
-std::optional<ProbeReadback::ProbeRelocationReadback> ProbeReadback::FindProbeRelocation(const IrradianceProbeGrid& grid, uint32_t probe)
+std::optional<ProbeReadback::ProbeRelocationReadback> ProbeReadback::FindProbeRelocation(const ProbeVolumeList& volumes, uint32_t probe)
 {
-    if (s_Offsets.size() != GetProbeCount(grid) || probe >= s_Offsets.size())
+    if (s_Offsets.size() != volumes.probeCount || probe >= s_Offsets.size())
         return std::nullopt;
     const DirectX::XMFLOAT4& offset = s_Offsets[probe];
     return ProbeRelocationReadback{ DirectX::XMFLOAT3(offset.x, offset.y, offset.z), (ProbeRelocation::Result)(uint32_t)offset.w };

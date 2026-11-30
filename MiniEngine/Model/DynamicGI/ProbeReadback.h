@@ -53,8 +53,8 @@ namespace ProbeReadback
 
     void Update(std::optional<uint32_t> probeOfWatchedRays);
 
-    Math::Vector3 GetProbePosition(const IrradianceProbeGrid& grid, uint32_t probe);
-    std::optional<ProbeRelocationReadback> FindProbeRelocation(const IrradianceProbeGrid& grid, uint32_t probe);
+    Math::Vector3 GetProbePosition(const ProbeVolumeList& volumes, uint32_t probe);
+    std::optional<ProbeRelocationReadback> FindProbeRelocation(const ProbeVolumeList& volumes, uint32_t probe);
 
     uint32_t RequestCensus(const ProbeVolumeList& volumes);
     const std::optional<CensusReadback>& GetCensus(void);

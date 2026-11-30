@@ -49,7 +49,7 @@ namespace ProbeVisualization
         const ProbeLighting::Probes& probes, const ProbeVolumeList& volumes, const Settings& settings,
         std::optional<GuideTexelOfProbe> highlightedGuideTexel);
 
-    std::optional<uint32_t> FindProbeUnderCursor(const Math::Camera& camera, const IrradianceProbeGrid& grid, float radiusPerSpacing);
+    std::optional<uint32_t> FindProbeUnderCursor(const Math::Camera& camera, const ProbeVolumeList& volumes, float radiusPerSpacing);
 
     void DrawDistanceLines(GraphicsContext& context, const Math::Camera& camera, const ProbeLighting::Probes& probes, uint32_t probe,
         const Settings& settings, std::optional<uint32_t> highlightedRay);

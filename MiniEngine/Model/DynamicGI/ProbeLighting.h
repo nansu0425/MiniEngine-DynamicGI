@@ -9,11 +9,16 @@
 #include "Model/DynamicGI/SpikeLimit.h"
 #include "Model/Renderer/IrradianceProbeGrid.h"
 
+#include <span>
+#include <vector>
+
 class ColorBuffer;
 class ComputeContext;
 
 namespace ProbeLighting
 {
+    constexpr uint32_t kMaxProbeCount = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+
     struct Settings
     {
         Math::Vector3 probeSpacing = Math::Vector3(1.0f, 1.0f, 1.0f);
@@ -48,7 +53,7 @@ namespace ProbeLighting
 
     struct Probes
     {
-        const IrradianceProbeGrid& grid;
+        const ProbeVolumeList& volumes;
         ColorBuffer& irradiance;
         ColorBuffer& distance;
         ColorBuffer& texelDistance;
@@ -71,12 +76,14 @@ namespace ProbeLighting
     void Shutdown(void);
 
     IrradianceProbeGrid DescribeGrid(const Volume& volume);
-    ProbeVolumeList DescribeVolumes(const Volume& volume);
+    std::vector<IrradianceProbeGrid> DescribeGrids(std::span<const Volume> volumes);
+    uint32_t CountProbes(std::span<const Volume> volumes);
+    ProbeVolumeList DescribeVolumes(std::span<const Volume> volumes);
 
     void Reset(void);
     Progress GetProgress(void);
 
-    void Update(ComputeContext& context, const Volume& volume, const GIFrameInputs& inputs);
+    void Update(ComputeContext& context, std::span<const Volume> volumes, const GIFrameInputs& inputs);
     void EstimateScreenIrradiance(ComputeContext& context, const ProbeVolumeList& volumes, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
     Probes GetProbes(void);

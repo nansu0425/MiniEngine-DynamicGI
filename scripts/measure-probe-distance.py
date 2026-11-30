@@ -64,11 +64,15 @@ def save_atlas(session, texture, path):
     return session.ask_ok(f'texture-viewer save {path}')['path']
 
 
-def tile_interior(atlas, texels_per_side):
+def probe_count(session):
+    return session.ask_ok('state gi')['state']['gi']['probe']['probe_count']
+
+
+def tile_interior(atlas, texels_per_side, probes):
     tile = texels_per_side + 2
     rows, columns = atlas.shape[0] // tile, atlas.shape[1] // tile
-    tiles = atlas.reshape(rows, tile, columns, tile, *atlas.shape[2:])
-    return tiles[:, 1:-1, :, 1:-1].reshape(-1, *atlas.shape[2:])
+    tiles = atlas.reshape(rows, tile, columns, tile, *atlas.shape[2:]).swapaxes(1, 2).reshape(rows * columns, tile, tile, *atlas.shape[2:])
+    return tiles[:probes, 1:-1, 1:-1].reshape(-1, *atlas.shape[2:])
 
 
 def measure_combination(session, texels_per_side, rays_per_probe, sharpness, folder):
@@ -81,10 +85,11 @@ def measure_combination(session, texels_per_side, rays_per_probe, sharpness, fol
     update_ms = float(session.ask_ok(f'profile Probes Update frames={PROFILE_FRAMES}', timeout=WAIT_TIMEOUT)['gpu_ms']['mean'])
 
     set_debug(session, {'Pause Updates': 1})
-    truth = tile_interior(read_dds_r32f(save_atlas(session, 'Probes Texel Distance', folder / f'{name}-texel')), texels_per_side)
-    before = tile_interior(read_dds_rg32f(save_atlas(session, 'Probes Distance', folder / f'{name}-before')), texels_per_side)[:, 0]
+    probes = probe_count(session)
+    truth = tile_interior(read_dds_r32f(save_atlas(session, 'Probes Texel Distance', folder / f'{name}-texel')), texels_per_side, probes)
+    before = tile_interior(read_dds_rg32f(save_atlas(session, 'Probes Distance', folder / f'{name}-before')), texels_per_side, probes)[:, 0]
     session.ask_ok('gi probe step')
-    after = tile_interior(read_dds_rg32f(save_atlas(session, 'Probes Distance', folder / f'{name}-after')), texels_per_side)[:, 0]
+    after = tile_interior(read_dds_rg32f(save_atlas(session, 'Probes Distance', folder / f'{name}-after')), texels_per_side, probes)[:, 0]
     set_debug(session, {'Pause Updates': 0})
 
     ratio = before / truth

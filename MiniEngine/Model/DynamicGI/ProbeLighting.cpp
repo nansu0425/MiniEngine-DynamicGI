@@ -38,6 +38,12 @@ namespace
     constexpr uint32_t kProbeIrradianceTexelsPerSide = 8;
     constexpr uint32_t kProbeTileBorderTexels = 1;
     constexpr uint32_t kProbeAtlasGroupSize = 8;
+    constexpr uint32_t kMaxDistanceTexelsPerSide = 32;
+    constexpr uint32_t kMaxProbeAtlasTilesPerRow = 128;
+    static_assert(kMaxProbeAtlasTilesPerRow * kMaxProbeAtlasTilesPerRow >= ProbeLighting::kMaxProbeCount,
+        "probe 수가 상한일 때 tile 을 정사각형에 가깝게 놓는 한 줄의 tile 수가 kMaxProbeAtlasTilesPerRow 보다 크다");
+    static_assert(kMaxProbeAtlasTilesPerRow * (kMaxDistanceTexelsPerSide + 2 * kProbeTileBorderTexels) <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION,
+        "probe atlas 의 한 변이 D3D12 의 2D texture 한 변 상한을 넘는다");
 
     const wchar_t kTraceScope[] = L"Probe Trace";
     const wchar_t kEmissiveTraceScope[] = L"Probe Emissive Trace";
@@ -99,7 +105,7 @@ namespace
     ColorBuffer s_ProbesGuide;
     ColorBuffer s_ScreenIrradiance;
 
-    IrradianceProbeGrid s_Grid = {};
+    std::vector<IrradianceProbeGrid> s_Grids;
     uint32_t s_DistanceTexelsPerSide = 0;
     bool s_ResetRequested = true;
     ProbeLighting::Progress s_Progress = {};
@@ -207,14 +213,20 @@ namespace
         return (uint32_t)std::max(2.0f, std::min(count, (float)kMaxProbesPerAxis));
     }
 
-    bool IsSamePlacement(const IrradianceProbeGrid& a, const IrradianceProbeGrid& b)
+    bool IsSameGrid(const IrradianceProbeGrid& a, const IrradianceProbeGrid& b)
     {
-        return XMVector3Equal(a.origin, b.origin) && XMVector3Equal(a.spacing, b.spacing);
+        return XMVector3Equal(a.origin, b.origin) && XMVector3Equal(a.spacing, b.spacing) &&
+            std::equal(std::begin(a.counts), std::end(a.counts), b.counts) && a.firstProbe == b.firstProbe;
     }
 
-    bool HasSameCounts(const IrradianceProbeGrid& a, const IrradianceProbeGrid& b)
+    bool AreSameGrids(std::span<const IrradianceProbeGrid> a, std::span<const IrradianceProbeGrid> b)
     {
-        return std::equal(std::begin(a.counts), std::end(a.counts), b.counts);
+        return std::ranges::equal(a, b, IsSameGrid);
+    }
+
+    uint32_t CountProbesInGrids(std::span<const IrradianceProbeGrid> grids)
+    {
+        return grids.empty() ? 0 : grids.back().firstProbe + GetProbeCount(grids.back());
     }
 
     Matrix4 MakeRandomRotation(void)
@@ -234,33 +246,22 @@ namespace
         return texelsPerSide + 2 * kProbeTileBorderTexels;
     }
 
-    uint32_t GetProbeAtlasTilesPerRow(const IrradianceProbeGrid& grid)
+    uint32_t GetProbeAtlasTilesPerRow(uint32_t probeCount)
     {
-        return grid.counts[0] * grid.counts[1];
+        return std::max(1u, (uint32_t)ceil(sqrt((double)probeCount)));
     }
 
-    void CreateProbeAtlas(ColorBuffer& atlas, const wchar_t* name, const IrradianceProbeGrid& grid, uint32_t texelsPerSide, DXGI_FORMAT format)
+    void CreateProbeAtlas(ColorBuffer& atlas, const wchar_t* name, uint32_t probeCount, uint32_t texelsPerSide, DXGI_FORMAT format)
     {
         const uint32_t tileSize = GetProbeTileSize(texelsPerSide);
-        const uint32_t tilesPerRow = GetProbeAtlasTilesPerRow(grid);
-        const uint32_t rows = DivideByMultiple(GetProbeCount(grid), tilesPerRow);
+        const uint32_t tilesPerRow = GetProbeAtlasTilesPerRow(probeCount);
+        const uint32_t rows = DivideByMultiple(probeCount, tilesPerRow);
         atlas.Create(name, tilesPerRow * tileSize, rows * tileSize, 1, format);
     }
 
     std::span<const ProbeVolumeConstants> ListVolumes(const ProbeVolumeList& volumes)
     {
         return { volumes.volumes, volumes.volumeCount };
-    }
-
-    const ProbeVolumeConstants& FindVolumeOfProbe(const ProbeVolumeList& volumes, uint32_t probe)
-    {
-        uint32_t volume = 0;
-        for (uint32_t candidate = 1; candidate < volumes.volumeCount; ++candidate)
-        {
-            if (probe >= volumes.volumes[candidate].grid.firstProbe)
-                volume = candidate;
-        }
-        return volumes.volumes[volume];
     }
 
     ProbeLighting::RayCounts GetRayCounts(const ProbeVolumeConstants& volume)
@@ -301,7 +302,6 @@ namespace
         return sampling.emissiveTriangleCount > 0 && GetMaxEmissiveSamplesPerProbe(volumes) > 0;
     }
 
-    constexpr uint32_t kMaxDistanceTexelsPerSide = 32;
     uint32_t s_DistanceTexelsPerSideSetting = 8;
 
     uint32_t ClampDistanceTexelsPerSide(uint32_t texelsPerSide)
@@ -339,13 +339,14 @@ namespace
         return joined;
     }
 
-    void FitProbeLayoutTo(const IrradianceProbeGrid& grid)
+    void FitProbeLayoutTo(const std::vector<IrradianceProbeGrid>& grids)
     {
-        if (HasSameCounts(grid, s_Grid) && s_DistanceTexelsPerSideSetting == s_DistanceTexelsPerSide)
+        const uint32_t probeCount = CountProbesInGrids(grids);
+        if (probeCount == CountProbesInGrids(s_Grids) && s_DistanceTexelsPerSideSetting == s_DistanceTexelsPerSide)
         {
-            if (!IsSamePlacement(grid, s_Grid))
+            if (!AreSameGrids(grids, s_Grids))
             {
-                s_Grid = grid;
+                s_Grids = grids;
                 s_ResetRequested = true;
             }
             return;
@@ -353,14 +354,14 @@ namespace
 
         ScopedTimer _prof(L"Probe Layout Create");
         g_CommandManager.IdleGPU();
-        CreateProbeAtlas(s_ProbesIrradiance, L"Probes Irradiance", grid, kProbeIrradianceTexelsPerSide, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        CreateProbeAtlas(s_ProbesDistance, L"Probes Distance", grid, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32G32_FLOAT);
-        CreateProbeAtlas(s_ProbesTexelDistance, L"Probes Texel Distance", grid, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32_FLOAT);
-        s_Grid = grid;
+        CreateProbeAtlas(s_ProbesIrradiance, L"Probes Irradiance", probeCount, kProbeIrradianceTexelsPerSide, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        CreateProbeAtlas(s_ProbesDistance, L"Probes Distance", probeCount, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32G32_FLOAT);
+        CreateProbeAtlas(s_ProbesTexelDistance, L"Probes Texel Distance", probeCount, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32_FLOAT);
+        s_Grids = grids;
         s_DistanceTexelsPerSide = s_DistanceTexelsPerSideSetting;
-        s_ProbesBackFaceRatio.Create(L"Probes Back Face Ratio", GetProbeCount(grid), 1, 1, DXGI_FORMAT_R32_FLOAT);
-        s_ProbesOffset.Create(L"Probes Offset", GetProbeCount(grid), 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        s_ProbesGuide.Create(L"Probes Guide", kProbeGuideTexelCount, GetProbeCount(grid), 1, DXGI_FORMAT_R32G32_FLOAT);
+        s_ProbesBackFaceRatio.Create(L"Probes Back Face Ratio", probeCount, 1, 1, DXGI_FORMAT_R32_FLOAT);
+        s_ProbesOffset.Create(L"Probes Offset", probeCount, 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_ProbesGuide.Create(L"Probes Guide", kProbeGuideTexelCount, probeCount, 1, DXGI_FORMAT_R32G32_FLOAT);
         s_ResetRequested = true;
     }
 
@@ -444,7 +445,7 @@ namespace
         const uint32_t tileSize = GetProbeTileSize(texelsPerSide);
         context.SetDynamicConstantBufferView(kUpdateConstants, sizeof(constants), &constants);
         context.SetDynamicDescriptor(kUpdateOutputs, 0, atlas.GetUAV());
-        context.Dispatch3D(tileSize, tileSize, GetProbeCount(s_Grid), kProbeAtlasGroupSize, kProbeAtlasGroupSize, 1);
+        context.Dispatch3D(tileSize, tileSize, CountProbesInGrids(s_Grids), kProbeAtlasGroupSize, kProbeAtlasGroupSize, 1);
     }
 
     void MeasureTexelDistances(ComputeContext& context, const ProbeVolumeList& volumes, const GIFrameInputs& inputs)
@@ -462,7 +463,7 @@ namespace
         inputs.scene.Bind(context, kTexelDistanceScene);
         s_TexelDistanceInputs.Bind(context, kTexelDistanceInputs);
         s_TexelDistanceOutputs.Bind(context, kTexelDistanceOutputs);
-        context.Dispatch3D(s_DistanceTexelsPerSide, s_DistanceTexelsPerSide, GetProbeCount(s_Grid), kProbeAtlasGroupSize, kProbeAtlasGroupSize, 1);
+        context.Dispatch3D(s_DistanceTexelsPerSide, s_DistanceTexelsPerSide, volumes.probeCount, kProbeAtlasGroupSize, kProbeAtlasGroupSize, 1);
 
         context.InsertUAVBarrier(s_ProbesTexelDistance);
         context.SetRootSignature(s_UpdateRootSignature);
@@ -477,9 +478,17 @@ namespace
         return Relocation{ settings.relocation, settings.weighting.maxBackFaceRatio };
     }
 
-    std::vector<std::optional<Relocation>> DescribeRelocations(const ProbeLighting::Volume& volume)
+    std::vector<std::optional<Relocation>> DescribeRelocations(std::span<const ProbeLighting::Volume> volumes)
     {
-        return { DescribeRelocation(volume.settings) };
+        std::vector<std::optional<Relocation>> relocations;
+        for (const ProbeLighting::Volume& volume : volumes)
+            relocations.push_back(DescribeRelocation(volume.settings));
+        return relocations;
+    }
+
+    bool RotatesAnyRays(std::span<const ProbeLighting::Volume> volumes)
+    {
+        return std::ranges::any_of(volumes, [](const ProbeLighting::Volume& volume) { return volume.settings.randomRayRotation; });
     }
 
     uint32_t GetMaxRelocationIterations(const ProbeVolumeList& volumes)
@@ -665,11 +674,34 @@ IrradianceProbeGrid ProbeLighting::DescribeGrid(const Volume& volume)
     return grid;
 }
 
-ProbeVolumeList ProbeLighting::DescribeVolumes(const Volume& volume)
+std::vector<IrradianceProbeGrid> ProbeLighting::DescribeGrids(std::span<const Volume> volumes)
 {
-    ProbeVolumeList volumes = { .volumeCount = 1, .probeCount = GetProbeCount(s_Grid) };
-    volumes.volumes[0] = DescribeProbeVolume(s_Grid, volume);
-    return volumes;
+    std::vector<IrradianceProbeGrid> grids;
+    uint32_t firstProbe = 0;
+    for (const Volume& volume : volumes)
+    {
+        IrradianceProbeGrid grid = DescribeGrid(volume);
+        grid.firstProbe = firstProbe;
+        firstProbe += GetProbeCount(grid);
+        grids.push_back(grid);
+    }
+    return grids;
+}
+
+uint32_t ProbeLighting::CountProbes(std::span<const Volume> volumes)
+{
+    return CountProbesInGrids(DescribeGrids(volumes));
+}
+
+ProbeVolumeList ProbeLighting::DescribeVolumes(std::span<const Volume> volumes)
+{
+    ASSERT(volumes.size() <= kMaxProbeVolumes);
+    const size_t volumeCount = std::min(volumes.size(), s_Grids.size());
+    const std::span<const IrradianceProbeGrid> grids(s_Grids.data(), volumeCount);
+    ProbeVolumeList list = { .volumeCount = (uint32_t)volumeCount, .probeCount = CountProbesInGrids(grids) };
+    for (size_t volume = 0; volume < volumeCount; ++volume)
+        list.volumes[volume] = DescribeProbeVolume(grids[volume], volumes[volume]);
+    return list;
 }
 
 ProbeLighting::RayCounts ProbeLighting::GetRayCountsOfProbe(uint32_t probe)
@@ -681,18 +713,23 @@ void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
 {
     uint64_t rayCount = 0;
     uint64_t emissiveSampleCount = 0;
+    std::vector<std::string> probesPerVolume;
+    std::vector<std::string> probeSpacings;
     std::vector<std::string> raysPerProbe;
     std::vector<std::string> emissiveSamplesPerProbe;
     for (const ProbeVolumeConstants& volume : ListVolumes(s_Volumes))
     {
-        const uint64_t probesOfVolume = GetProbeCount(volume.grid);
+        const IrradianceProbeGrid& grid = volume.grid;
+        const uint64_t probesOfVolume = GetProbeCount(grid);
         rayCount += probesOfVolume * GetRaysPerProbe(GetRayCounts(volume));
         emissiveSampleCount += probesOfVolume * volume.emissiveSamplesPerProbe;
+        probesPerVolume.push_back(std::format("{} x {} x {} = {}", grid.counts[0], grid.counts[1], grid.counts[2], probesOfVolume));
+        probeSpacings.push_back(std::format("{} x {} x {}", (float)grid.spacing.GetX(), (float)grid.spacing.GetY(), (float)grid.spacing.GetZ()));
         raysPerProbe.push_back(std::format("{} uniform + {} guided", volume.uniformRaysPerProbe, volume.guidedRaysPerProbe));
         emissiveSamplesPerProbe.push_back(std::to_string(volume.emissiveSamplesPerProbe));
     }
 
-    const uint64_t probeCount = GetProbeCount(s_Grid);
+    const uint64_t probeCount = s_Volumes.probeCount;
     const uint64_t distanceTexelCount = probeCount * s_DistanceTexelsPerSide * s_DistanceTexelsPerSide;
     const uint64_t screenPixelCount = (uint64_t)s_ScreenIrradiance.GetWidth() * s_ScreenIrradiance.GetHeight();
     workload.passes.insert(workload.passes.end(), {
@@ -708,8 +745,9 @@ void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
         { kScreenIrradianceScope, "pixel", screenPixelCount },
     });
     workload.conditions.insert(workload.conditions.end(), {
-        { "Probes", std::format("{} x {} x {} = {}", s_Grid.counts[0], s_Grid.counts[1], s_Grid.counts[2], probeCount) },
-        { "Probe Spacing", std::format("{} x {} x {}", (float)s_Grid.spacing.GetX(), (float)s_Grid.spacing.GetY(), (float)s_Grid.spacing.GetZ()) },
+        { "Probes", std::to_string(probeCount) },
+        { "Probes per Volume", JoinVolumeValues(probesPerVolume) },
+        { "Probe Spacing", JoinVolumeValues(probeSpacings) },
         { "Rays per Probe", JoinVolumeValues(raysPerProbe) },
         { "Emissive Samples per Probe", JoinVolumeValues(emissiveSamplesPerProbe) },
         { "Distance Texels per Side", std::to_string(s_DistanceTexelsPerSide) },
@@ -717,16 +755,15 @@ void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
     });
 }
 
-void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const GIFrameInputs& inputs)
+void ProbeLighting::Update(ComputeContext& context, std::span<const Volume> sceneVolumes, const GIFrameInputs& inputs)
 {
     ScopedTimer _prof(L"Probe Lighting", context);
 
-    const Settings& settings = volume.settings;
-    FitProbeLayoutTo(DescribeGrid(volume));
-    const ProbeVolumeList volumesOfLayout = DescribeVolumes(volume);
+    FitProbeLayoutTo(DescribeGrids(sceneVolumes));
+    const ProbeVolumeList volumesOfLayout = DescribeVolumes(sceneVolumes);
     FitRayBuffersTo(volumesOfLayout);
     FitEmissiveSamplesTo(volumesOfLayout);
-    std::vector<std::optional<Relocation>> relocations = DescribeRelocations(volume);
+    std::vector<std::optional<Relocation>> relocations = DescribeRelocations(sceneVolumes);
     if (relocations != s_RelocationsOfProbes)
     {
         s_RelocationsOfProbes = std::move(relocations);
@@ -747,7 +784,7 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
         context.ClearUAV(s_ProbesGuide);
         s_Random.seed(0);
         s_Progress.updates = 0;
-        const ProbeVolumeList volumesOfReset = DescribeVolumes(volume);
+        const ProbeVolumeList volumesOfReset = DescribeVolumes(sceneVolumes);
         if (GetMaxRelocationIterations(volumesOfReset) > 0)
             RelocateProbes(context, volumesOfReset, inputs);
         MeasureTexelDistances(context, volumesOfReset, inputs);
@@ -755,10 +792,10 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
         s_ResetRequested = false;
     }
 
-    const ProbeVolumeList volumes = DescribeVolumes(volume);
+    const ProbeVolumeList volumes = DescribeVolumes(sceneVolumes);
     s_Volumes = volumes;
     const uint32_t probeCount = volumes.probeCount;
-    const Matrix4 rotation = settings.randomRayRotation ? MakeRandomRotation() : Matrix4(kIdentity);
+    const Matrix4 rotation = RotatesAnyRays(sceneVolumes) ? MakeRandomRotation() : Matrix4(kIdentity);
     const SharedProbeRays rays = {
         .rotation = rotation,
         .update = s_Progress.updates,
@@ -932,7 +969,7 @@ void ProbeLighting::EstimateScreenIrradiance(ComputeContext& context, const Prob
 ProbeLighting::Probes ProbeLighting::GetProbes(void)
 {
     return {
-        .grid = s_Grid,
+        .volumes = s_Volumes,
         .irradiance = s_ProbesIrradiance,
         .distance = s_ProbesDistance,
         .texelDistance = s_ProbesTexelDistance,

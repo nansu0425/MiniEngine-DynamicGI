@@ -19,9 +19,10 @@ float3 GetRelocationColor(uint result)
 
 ProbeOffsetLineVertex main(uint vertexID : SV_VertexID, uint probe : SV_InstanceID)
 {
-    const ProbePositions positions = MakeProbePositions(Grid, ProbesOffset);
-    const uint3 coordinate = GetProbeCoordinate(Grid, probe);
-    const float3 position = vertexID == 0 ? GetProbeGridPosition(Grid, coordinate) : GetProbePosition(positions, coordinate);
+    const IrradianceProbeGrid grid = GetVolumeOfProbe(Volumes, probe).grid;
+    const ProbePositions positions = MakeProbePositions(grid, ProbesOffset);
+    const uint3 coordinate = GetProbeCoordinate(grid, probe);
+    const float3 position = vertexID == 0 ? GetProbeGridPosition(grid, coordinate) : GetProbePosition(positions, coordinate);
 
     ProbeOffsetLineVertex vertex;
     vertex.position = mul(ViewProj, float4(position, 1.0));

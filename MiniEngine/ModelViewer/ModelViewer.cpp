@@ -212,7 +212,7 @@ private:
     SunPathComponent& m_SunPath = m_DirectionalLightObject.AddComponent<SunPathComponent>(m_DirectionalLight);
     Scene::Object m_SkyObject{ "Sky" };
     SkyComponent& m_Sky = m_SkyObject.AddComponent<SkyComponent>();
-    Scene::Object m_GIVolumeObject{ kDynamicGIVolumeName };
+    std::vector<std::unique_ptr<Scene::Object>> m_GIVolumeObjects;
     Scene::Object m_PointLightObject{ kPointLightName };
     Scene::Object m_SpotLightObject{ kSpotLightName };
 };
@@ -924,8 +924,12 @@ void ModelViewer::Startup( void )
     Scene::AddObject(m_CameraObject);
     Scene::AddObject(m_DirectionalLightObject);
     Scene::AddObject(m_SkyObject);
-    AssembleDynamicGIVolume(m_GIVolumeObject, [this] { return m_ModelInst.GetAxisAlignedBox(); });
-    Scene::RegisterOptionalObject(m_GIVolumeObject);
+    for (uint32_t number = 1; number <= kMaxProbeVolumes; ++number)
+    {
+        Scene::Object& volume = *m_GIVolumeObjects.emplace_back(std::make_unique<Scene::Object>(GetDynamicGIVolumeName(number)));
+        AssembleDynamicGIVolume(volume, [this] { return m_ModelInst.GetAxisAlignedBox(); });
+        Scene::RegisterOptionalObject(volume);
+    }
     AssembleLight(m_PointLightObject, LightComponent::Type::Point, m_ModelInst);
     Scene::RegisterOptionalObject(m_PointLightObject);
     AssembleLight(m_SpotLightObject, LightComponent::Type::Spot, m_ModelInst);
@@ -972,8 +976,12 @@ void ModelViewer::Cleanup( void )
     Scene::UnregisterOptionalObject(m_SpotLightObject);
     Scene::RemoveObject(m_PointLightObject);
     Scene::UnregisterOptionalObject(m_PointLightObject);
-    Scene::RemoveObject(m_GIVolumeObject);
-    Scene::UnregisterOptionalObject(m_GIVolumeObject);
+    for (const std::unique_ptr<Scene::Object>& volume : m_GIVolumeObjects)
+    {
+        Scene::RemoveObject(*volume);
+        Scene::UnregisterOptionalObject(*volume);
+    }
+    m_GIVolumeObjects.clear();
     Scene::RemoveObject(m_SkyObject);
     Scene::RemoveObject(m_DirectionalLightObject);
     Scene::RemoveObject(m_CameraObject);

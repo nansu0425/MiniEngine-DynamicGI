@@ -27,6 +27,7 @@
 #include <format>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <vector>
 
@@ -98,17 +99,29 @@ namespace
         return s_Settings.indirect != Source::kOff;
     }
 
-    const ProbeLighting::Volume* FindProbeVolume(void)
+    bool ExceedsProbeLimit(std::span<const ProbeLighting::Volume> volumes)
+    {
+        return ProbeLighting::CountProbes(volumes) > ProbeLighting::kMaxProbeCount;
+    }
+
+    std::vector<ProbeLighting::Volume> ListProbeVolumes(void)
     {
         if (s_Settings.indirect != Source::kProbe)
-            return nullptr;
-        const DynamicGIVolumeComponent* volume = FindDynamicGIVolume();
-        return volume != nullptr ? &volume->GetVolume() : nullptr;
+            return {};
+        std::vector<ProbeLighting::Volume> volumes = ListDynamicGIVolumes();
+        if (ExceedsProbeLimit(volumes))
+            return {};
+        return volumes;
+    }
+
+    bool HasProbeVolumes(void)
+    {
+        return !ListProbeVolumes().empty();
     }
 
     std::optional<uint32_t> GetSelectedProbe(void)
     {
-        if (s_SelectedProbe && *s_SelectedProbe >= GetProbeCount(ProbeLighting::GetProbes().grid))
+        if (s_SelectedProbe && *s_SelectedProbe >= ProbeLighting::GetProbes().volumes.probeCount)
             s_SelectedProbe.reset();
         return s_SelectedProbe;
     }
@@ -118,20 +131,25 @@ namespace
         return std::to_string(coordinate.x) + " " + std::to_string(coordinate.y) + " " + std::to_string(coordinate.z);
     }
 
+    std::string FormatProbe(uint32_t probe)
+    {
+        const ProbeVolumeList& volumes = ProbeLighting::GetProbes().volumes;
+        const uint32_t volume = FindVolumeIndexOfProbe(volumes, probe);
+        const std::string coordinate = FormatCoordinate(GetProbeCoordinate(volumes.volumes[volume].grid, probe));
+        return volumes.volumeCount > 1 ? coordinate + " of volume " + std::to_string(volume) : coordinate;
+    }
+
     std::string FormatSelectedProbe(void)
     {
         const std::optional<uint32_t> probe = GetSelectedProbe();
-        if (!probe)
-            return "none";
-        return FormatCoordinate(GetProbeCoordinate(ProbeLighting::GetProbes().grid, *probe));
+        return probe ? FormatProbe(*probe) : "none";
     }
 
     std::string DescribeRaySample(DirectX::XMUINT2 texel)
     {
-        const IrradianceProbeGrid& grid = ProbeLighting::GetProbes().grid;
-        if (texel.y >= GetProbeCount(grid))
+        if (texel.y >= ProbeLighting::GetProbes().volumes.probeCount)
             return std::string();
-        return "probe " + FormatCoordinate(GetProbeCoordinate(grid, texel.y)) + ", ray " + std::to_string(texel.x);
+        return "probe " + FormatProbe(texel.y) + ", ray " + std::to_string(texel.x);
     }
 
     std::string DescribeGuideTexel(uint32_t texel)
@@ -144,10 +162,9 @@ namespace
 
     std::string DescribeProbesGuideTexel(DirectX::XMUINT2 texel)
     {
-        const IrradianceProbeGrid& grid = ProbeLighting::GetProbes().grid;
-        if (texel.x >= kProbeGuideTexelCount || texel.y >= GetProbeCount(grid))
+        if (texel.x >= kProbeGuideTexelCount || texel.y >= ProbeLighting::GetProbes().volumes.probeCount)
             return std::string();
-        return "probe " + FormatCoordinate(GetProbeCoordinate(grid, texel.y)) + ", " + DescribeGuideTexel(texel.x);
+        return "probe " + FormatProbe(texel.y) + ", " + DescribeGuideTexel(texel.x);
     }
 
     std::string DescribeSelectedProbeGuideTexel(DirectX::XMUINT2 texel)
@@ -239,7 +256,7 @@ namespace
 
     bool IsInspectingPixel(void)
     {
-        return FindProbeVolume() != nullptr && s_Settings.inspectPixel && s_InspectedPixel;
+        return HasProbeVolumes() && s_Settings.inspectPixel && s_InspectedPixel;
     }
 
     const ProbeContribution::Surface* GetInspectedContribution(void)
@@ -262,8 +279,14 @@ namespace
     {
         if (s_Settings.indirect != Source::kProbe)
             return "Indirect is not Probe";
-        if (FindDynamicGIVolume() == nullptr)
+        const std::vector<ProbeLighting::Volume> volumes = ListDynamicGIVolumes();
+        if (volumes.empty())
             return "the scene has no Dynamic GI Volume";
+        if (ExceedsProbeLimit(volumes))
+        {
+            return "the Dynamic GI Volumes have " + std::to_string(ProbeLighting::CountProbes(volumes)) + " probes, more than " +
+                std::to_string(ProbeLighting::kMaxProbeCount);
+        }
         return std::nullopt;
     }
 
@@ -278,7 +301,7 @@ namespace
 
     uint32_t CountProbes(void)
     {
-        return ProbeReadback::RequestCensus(ProbeLighting::DescribeVolumes(*FindProbeVolume()));
+        return ProbeReadback::RequestCensus(ProbeLighting::DescribeVolumes(ListProbeVolumes()));
     }
 
     std::optional<ProbeReadback::ProbeRelocationReadback> FindSelectedProbeRelocation(void)
@@ -286,7 +309,7 @@ namespace
         const std::optional<uint32_t> probe = GetSelectedProbe();
         if (!probe)
             return std::nullopt;
-        return ProbeReadback::FindProbeRelocation(ProbeLighting::GetProbes().grid, *probe);
+        return ProbeReadback::FindProbeRelocation(ProbeLighting::GetProbes().volumes, *probe);
     }
 
     std::optional<std::string> InspectPixel(int x, int y)
@@ -428,7 +451,10 @@ namespace
             ImGui::TextWrapped("The visibility and facing weights leave out every probe, so the weights fall back to the trilinear weights "
                 "of the active probes as the shading does.");
 
-        const IrradianceProbeGrid& grid = ProbeLighting::GetProbes().grid;
+        const ProbeVolumeList& volumes = ProbeLighting::GetProbes().volumes;
+        if (contribution->volume >= volumes.volumeCount)
+            return;
+        const IrradianceProbeGrid& grid = volumes.volumes[contribution->volume].grid;
         const ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
         const bool comparesDistance = contribution->comparesDistance != 0;
         if (!ImGui::BeginTable("Probe Contribution", 11, flags))
@@ -606,16 +632,22 @@ namespace
         ImGui::Text("Samples: %u / %u", progress.samples, pathTraced.targetSamples);
 
         ImGui::SeparatorText("Probe");
-        if (FindDynamicGIVolume() == nullptr)
+        const std::vector<ProbeLighting::Volume> sceneVolumes = ListDynamicGIVolumes();
+        if (sceneVolumes.empty())
         {
             ImGui::BeginDisabled();
             ImGui::TextWrapped("No Dynamic GI Volume in the scene, so the Probe source gives no indirect light.");
             ImGui::EndDisabled();
         }
+        else if (ExceedsProbeLimit(sceneVolumes))
+        {
+            ImGui::TextColored(kInactiveProbeColor, "The Dynamic GI Volumes have %u probes, more than %u, so the probes do not update "
+                "and the Probe source gives no indirect light.", ProbeLighting::CountProbes(sceneVolumes), ProbeLighting::kMaxProbeCount);
+        }
         if (ImGui::Button("Reset Probes"))
             ProbeLighting::Reset();
-        ImGui::SetItemTooltip("Clears the probes. Moving or resizing the Dynamic GI Volume, changing its probe spacing, rays per probe, "
-            "distance texels per side or Probe Relocation settings, or changing the model also clears them.");
+        ImGui::SetItemTooltip("Clears the probes. Adding, removing, moving or resizing a Dynamic GI Volume, changing its probe spacing, rays per probe "
+            "or Probe Relocation settings, changing the distance texels per side, or changing the model also clears them.");
         ImGui::Text("Updates: %u", ProbeLighting::GetProgress().updates);
         ImGui::Checkbox("Pause Updates", &s_Settings.pauseProbeUpdates);
         ImGui::SetItemTooltip("Stops tracing and updating the probes. The scene keeps using the probes as they are. "
@@ -648,7 +680,7 @@ namespace
         ShowCensus();
 
         ProbeVisualization::Settings& probeSpheres = s_Settings.probeSpheres;
-        ImGui::BeginDisabled(FindProbeVolume() == nullptr);
+        ImGui::BeginDisabled(!HasProbeVolumes());
         ImGui::Checkbox("Show Probes", &probeSpheres.show);
         ImGui::SetItemTooltip("Draws a sphere at each probe. Each point of a sphere shows the probe's irradiance from its normal, "
             "as the radiance of a white diffuse sphere there lit by the indirect light only.");
@@ -817,6 +849,7 @@ namespace
             probes.Object(std::string(1, ProbeContribution::GetCornerLetter(corner)), fieldsOfProbe);
         }
         return fields
+            .Integer("volume", contribution->volume)
             .Object("position", DescribeVector(contribution->position))
             .Object("distance_lookup_position", DescribeVector(contribution->distanceLookupPosition))
             .Object("geometry_normal", DescribeVector(contribution->geometryNormal))
@@ -859,6 +892,7 @@ namespace
     ControlChannel::Fields DescribeState(void)
     {
         const PathTracedLighting::Progress progress = PathTracedLighting::GetProgress();
+        const std::vector<ProbeLighting::Volume> sceneVolumes = ListDynamicGIVolumes();
         return ControlChannel::Fields()
             .Text("indirect", kSourceNames[(int)s_Settings.indirect])
             .Text("view", kViewNames[(int)s_Settings.view])
@@ -869,7 +903,11 @@ namespace
             .Object("specular", ControlChannel::Fields()
                 .Integer("resets", RayTracedSpecular::GetHistoryClears()))
             .Object("probe", ControlChannel::Fields()
-                .Flag("volume", FindDynamicGIVolume() != nullptr)
+                .Flag("volume", !sceneVolumes.empty())
+                .Integer("volumes", sceneVolumes.size())
+                .Integer("probe_count", ProbeLighting::CountProbes(sceneVolumes))
+                .Integer("max_probe_count", ProbeLighting::kMaxProbeCount)
+                .Flag("exceeds_max_probe_count", ExceedsProbeLimit(sceneVolumes))
                 .Flag("paused", s_Settings.pauseProbeUpdates)
                 .Text("selected", FormatSelectedProbe())
                 .Object("selected_relocation", DescribeSelectedProbeRelocation())
@@ -897,7 +935,7 @@ namespace
         report.workload.conditions.push_back({ "Indirect", kSourceNames[(int)s_Settings.indirect] });
         if (s_Settings.indirect == Source::kPathTraced)
             PathTracedLighting::DescribeWorkload(report.workload);
-        else if (FindProbeVolume() != nullptr)
+        else if (HasProbeVolumes())
         {
             ProbeLighting::DescribeWorkload(report.workload);
             if (RayTracedSpecular::GetSettings().enabled)
@@ -934,7 +972,13 @@ namespace
             return;
         }
 
-        const IrradianceProbeGrid& grid = ProbeLighting::GetProbes().grid;
+        const ProbeVolumeList& volumes = ProbeLighting::GetProbes().volumes;
+        if (volumes.volumeCount == 0)
+        {
+            reply.Error("the probes have not been updated yet");
+            return;
+        }
+        const IrradianceProbeGrid& grid = volumes.volumes[0].grid;
         std::istringstream stream(coordinateText);
         DirectX::XMUINT3 coordinate;
         std::string rest;
@@ -1030,7 +1074,7 @@ namespace
 
     std::optional<uint32_t> FindProbeOfWatchedRays(void)
     {
-        return FindProbeVolume() != nullptr ? GetSelectedProbe() : std::nullopt;
+        return HasProbeVolumes() ? GetSelectedProbe() : std::nullopt;
     }
 
     void StepUntilSpike(void)
@@ -1174,15 +1218,19 @@ void DynamicGI::Initialize(void)
     ControlChannel::Register("gi", "gi probe step | gi probe select <x> <y> <z>|none | gi probe measure | gi pixel select <x> <y>|none | gi profile frames=<n>. "
         "step updates the probes once on the next frame while Pause Updates is on, as the Step button does, "
         "and fails unless Indirect is Probe, the scene has a Dynamic GI Volume and Pause Updates is on. "
-        "probe select selects the probe at a grid coordinate, or clears the selection, as clicking a probe sphere or elsewhere in the scene does. "
+        "probe select selects the probe at a grid coordinate of the first Dynamic GI Volume, or clears the selection, as clicking a probe sphere or elsewhere in the scene does. "
         "The lines of the selected probe are drawn while Show Probes is on. Both reply with state gi after the next frame. "
+        "probe.selected is the grid coordinate of the selected probe, followed by of volume <i> while the scene has more than one Dynamic GI Volume, "
+        "where volume i is the i-th Dynamic GI Volume of the scene in the order of their numbers, from 0. "
+        "probe.probe_count is the probes of all Dynamic GI Volumes. While it is above probe.max_probe_count, probe.exceeds_max_probe_count is true, "
+        "the probes do not update and the commands that need the probes fail. "
         "probe.selected_relocation has the offset Probe Relocation moved the selected probe by and what its last iteration did, once read back after a reset. "
         "probe measure counts the probes as the Measure button does and fails unless Indirect is Probe, the scene has a Dynamic GI Volume and the probes were updated. "
         "It replies with state gi once counted: probe.measure has the updates and resets at the count, the probe count, "
         "the probes whose back face ratio averaged over the updates is above the Max Back Face Ratio of their volume, and the probes by what the last Probe Relocation iteration did. "
         "pixel select inspects the surface at a client pixel, as clicking the scene off the probe spheres does while Inspect Pixel is on, "
         "and fails unless Indirect is Probe, the scene has a Dynamic GI Volume and Inspect Pixel is on. The pixel must be in the scene, not under the UI. "
-        "It replies with state gi once the surface is measured: probe.pixel has the eight probes the irradiance of the surface interpolates, "
+        "It replies with state gi once the surface is measured: probe.pixel has the volume whose probes the surface reads and the eight probes the irradiance of the surface interpolates, "
         "named A to H as the letters in the scene, each with its grid coordinate, trilinear weight, back face ratio, whether Probe Classification keeps it in the interpolation (always while Probe Classification is off), visibility weight, facing weight (1 while Facing Weight is off), "
         "the distance from the probe to distance_lookup_position and the distance mean the probe stores toward it while Visibility is Chebyshev, "
         "the weight the interpolation gives it after the classification, visibility and facing weights, its irradiance toward the shading normal and that irradiance times the weight. "
@@ -1222,7 +1270,8 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
     ColorBuffer* screenIndirectIrradiance = nullptr;
     Renderer::IndirectSpecular indirectSpecular;
     s_Scene = &inputs.scene;
-    if (FindDynamicGIVolume() == nullptr)
+    const std::vector<ProbeLighting::Volume> sceneVolumes = ListDynamicGIVolumes();
+    if (sceneVolumes.empty() || ExceedsProbeLimit(sceneVolumes))
         ProbeLighting::Reset();
     if (IsIndirectOn())
     {
@@ -1233,14 +1282,14 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             indirectRadiance = &PathTracedLighting::GetIndirectRadiance();
             context.TransitionResource(*indirectRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
-        else if (const ProbeLighting::Volume* volume = FindProbeVolume())
+        else if (const std::vector<ProbeLighting::Volume> probeVolumes = ListProbeVolumes(); !probeVolumes.empty())
         {
             if (ShouldUpdateProbes())
             {
-                ProbeLighting::Update(context, *volume, inputs);
+                ProbeLighting::Update(context, probeVolumes, inputs);
                 s_ProbeStepRequested = false;
             }
-            const ProbeVolumeList volumes = ProbeLighting::DescribeVolumes(*volume);
+            const ProbeVolumeList volumes = ProbeLighting::DescribeVolumes(probeVolumes);
             if (!CanRendererInterpolateProbes(volumes))
             {
                 ProbeLighting::EstimateScreenIrradiance(context, volumes, inputs, width, height);
@@ -1264,7 +1313,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
         }
     }
     Renderer::SetIndirectRadiance(indirectRadiance);
-    Renderer::SetProbesIndirectIrradiance(probesIndirectIrradiance, ProbeLighting::GetProbes().grid);
+    Renderer::SetProbesIndirectIrradiance(probesIndirectIrradiance, ProbeLighting::GetProbes().volumes.volumes[0].grid);
     Renderer::SetScreenIndirectIrradiance(screenIndirectIrradiance);
     Renderer::SetIndirectSpecular(indirectSpecular);
     Renderer::SetShadingOutput(s_Settings.view);
@@ -1276,15 +1325,14 @@ void DynamicGI::UpdateEditor(const Math::Camera& camera)
     ImGuiLayer::ShowPanel(kDebugPanelName, s_ShowDebugPanel, ShowDebugPanelContent);
     GIProfiler::Update();
 
-    if (FindProbeVolume() == nullptr)
+    if (!HasProbeVolumes())
         return;
 
-    const IrradianceProbeGrid& grid = ProbeLighting::GetProbes().grid;
     if (SceneEditor::IsSceneClicked())
     {
         const bool showsProbes = s_Settings.probeSpheres.show;
-        const std::optional<uint32_t> probe =
-            showsProbes ? ProbeVisualization::FindProbeUnderCursor(camera, grid, s_Settings.probeSpheres.radiusPerSpacing) : std::nullopt;
+        const std::optional<uint32_t> probe = showsProbes ?
+            ProbeVisualization::FindProbeUnderCursor(camera, ProbeLighting::GetProbes().volumes, s_Settings.probeSpheres.radiusPerSpacing) : std::nullopt;
         if (s_Settings.inspectPixel && !probe)
         {
             const ImVec2 cursor = ImGui::GetMousePos();
@@ -1302,13 +1350,13 @@ void DynamicGI::UpdateEditor(const Math::Camera& camera)
 void DynamicGI::DrawProbes(GraphicsContext& context, const Math::Camera& camera, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor)
 {
     ScopedTimer _prof(kProbeViewsScope, context);
-    SelectedProbeGuide::Update(context.GetComputeContext(), ProbeLighting::GetProbes().guide, FindProbeVolume() != nullptr ? GetSelectedProbe() : std::nullopt);
+    const std::vector<ProbeLighting::Volume> probeVolumes = ListProbeVolumes();
+    SelectedProbeGuide::Update(context.GetComputeContext(), ProbeLighting::GetProbes().guide, !probeVolumes.empty() ? GetSelectedProbe() : std::nullopt);
 
-    const ProbeLighting::Volume* volume = FindProbeVolume();
-    if (volume == nullptr || !s_Settings.probeSpheres.show)
+    if (probeVolumes.empty() || !s_Settings.probeSpheres.show)
         return;
 
-    ProbeVisualization::DrawSpheres(context, camera, viewport, scissor, ProbeLighting::GetProbes(), ProbeLighting::DescribeVolumes(*volume),
+    ProbeVisualization::DrawSpheres(context, camera, viewport, scissor, ProbeLighting::GetProbes(), ProbeLighting::DescribeVolumes(probeVolumes),
         s_Settings.probeSpheres, FindInspectedGuideTexelOfSelectedProbe());
 }
 
@@ -1317,18 +1365,19 @@ void DynamicGI::DrawOverlay(GraphicsContext& context, const Math::Camera& camera
     ScopedTimer _prof(kOverlayScope, context);
     DrawSelectedDynamicGIVolume(context, camera);
 
-    if (FindProbeVolume() != nullptr && s_Settings.probeSpheres.show && s_Settings.probeSpheres.showOffsets)
+    const std::vector<ProbeLighting::Volume> probeVolumes = ListProbeVolumes();
+    if (!probeVolumes.empty() && s_Settings.probeSpheres.show && s_Settings.probeSpheres.showOffsets)
         ProbeVisualization::DrawOffsetLines(context, camera, ProbeLighting::GetProbes());
 
     const std::optional<uint32_t> probe = GetSelectedProbe();
-    if (FindProbeVolume() != nullptr && s_Settings.probeSpheres.show && probe)
+    if (!probeVolumes.empty() && s_Settings.probeSpheres.show && probe)
         ProbeVisualization::DrawDistanceLines(context, camera, ProbeLighting::GetProbes(), *probe, s_Settings.probeSpheres, FindHighlightedRayOfSelectedProbe());
-    if (FindProbeVolume() != nullptr && s_Settings.probeSpheres.show && s_Settings.probeSpheres.showGuideTexels && probe)
+    if (!probeVolumes.empty() && s_Settings.probeSpheres.show && s_Settings.probeSpheres.showGuideTexels && probe)
         ProbeVisualization::DrawGuideTexelLines(context, camera, ProbeLighting::GetProbes(), *probe, FindInspectedGuideTexelOfSelectedProbe());
 
     const ProbeContribution::Surface* contribution = GetInspectedContribution();
     if (contribution != nullptr && contribution->hasSurface != 0)
-        ProbeVisualization::DrawContribution(context, camera, ProbeLighting::DescribeVolumes(*FindProbeVolume()), ProbeContribution::GetSurfaceBuffer(),
+        ProbeVisualization::DrawContribution(context, camera, ProbeLighting::DescribeVolumes(probeVolumes), ProbeContribution::GetSurfaceBuffer(),
             s_HoveredCorner);
     s_HoveredCorner.reset();
     s_HoveredRay.reset();
@@ -1337,8 +1386,8 @@ void DynamicGI::DrawOverlay(GraphicsContext& context, const Math::Camera& camera
 void DynamicGI::MeasureProbes(const RaytracingScene& scene)
 {
     ScopedTimer _prof(kMeasureScope);
-    if (IsInspectingPixel() && GetProbeCount(ProbeLighting::GetProbes().grid) != 0)
-        ProbeContribution::Measure(ProbeLighting::DescribeVolumes(*FindProbeVolume()), scene);
+    if (IsInspectingPixel() && ProbeLighting::GetProbes().volumes.probeCount != 0)
+        ProbeContribution::Measure(ProbeLighting::DescribeVolumes(ListProbeVolumes()), scene);
     ReplyToMeasuredPixelSelections();
     ProbeReadback::Update(FindProbeOfWatchedRays());
     StepUntilSpike();

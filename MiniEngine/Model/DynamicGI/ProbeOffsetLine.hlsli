@@ -1,12 +1,12 @@
 #ifndef __PROBE_OFFSET_LINE_HLSLI__
 #define __PROBE_OFFSET_LINE_HLSLI__
 
-#include "Core/Shaders/IrradianceProbes.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
     float4x4 ViewProj;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
 };
 
 struct ProbeOffsetLineVertex

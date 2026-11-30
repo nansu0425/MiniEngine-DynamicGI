@@ -5,10 +5,12 @@
 #include "Model/DynamicGI/ProbeLighting.h"
 
 #include <functional>
+#include <string>
+#include <vector>
 
 class GraphicsContext;
 
-constexpr char kDynamicGIVolumeName[] = "Dynamic GI Volume";
+std::string GetDynamicGIVolumeName(uint32_t number);
 
 class DynamicGIVolumeComponent : public Scene::Component
 {
@@ -45,4 +47,5 @@ private:
 void AssembleDynamicGIVolume(Scene::Object& object, std::function<Math::AxisAlignedBox()> findModelBounds);
 void ShowDynamicGIVolumeDetails(DynamicGIVolumeComponent& volume);
 void DrawSelectedDynamicGIVolume(GraphicsContext& context, const Math::Camera& camera);
-const DynamicGIVolumeComponent* FindDynamicGIVolume(void);
+std::vector<const DynamicGIVolumeComponent*> FindDynamicGIVolumes(void);
+std::vector<ProbeLighting::Volume> ListDynamicGIVolumes(void);

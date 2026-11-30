@@ -42,3 +42,19 @@ __declspec(align(16)) struct ProbeVolumeList
     ProbeVolumeConstants volumes[kMaxProbeVolumes];
 };
 static_assert(offsetof(ProbeVolumeList, volumes) == 16, "ProbeVolumeList.hlsli의 ProbeVolumeList와 volumes의 위치가 다르다");
+
+inline uint32_t FindVolumeIndexOfProbe(const ProbeVolumeList& list, uint32_t probe)
+{
+    uint32_t volume = 0;
+    for (uint32_t candidate = 1; candidate < list.volumeCount; ++candidate)
+    {
+        if (probe >= list.volumes[candidate].grid.firstProbe)
+            volume = candidate;
+    }
+    return volume;
+}
+
+inline const ProbeVolumeConstants& FindVolumeOfProbe(const ProbeVolumeList& list, uint32_t probe)
+{
+    return list.volumes[FindVolumeIndexOfProbe(list, probe)];
+}

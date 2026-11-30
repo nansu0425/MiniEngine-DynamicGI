@@ -64,15 +64,14 @@ namespace
     __declspec(align(16)) struct Constants
     {
         Matrix4 viewProj;
-        IrradianceProbeGrid grid;
         XMFLOAT3 cameraPosition;
-        float radius;
+        float radiusPerSpacing;
         uint32_t showGuideTexelBorders;
         uint32_t highlightedProbe;
         uint32_t highlightedGuideTexel;
         ProbeVolumeList volumes;
     };
-    static_assert(offsetof(Constants, volumes) == 144, "ProbeSphere.hlsli의 cbuffer와 volumes의 위치가 다르다");
+    static_assert(offsetof(Constants, volumes) == 96, "ProbeSphere.hlsli의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct LineConstants
     {
@@ -110,8 +109,9 @@ namespace
     __declspec(align(16)) struct OffsetLineConstants
     {
         Matrix4 viewProj;
-        IrradianceProbeGrid grid;
+        ProbeVolumeList volumes;
     };
+    static_assert(offsetof(OffsetLineConstants, volumes) == 64, "ProbeOffsetLine.hlsli의 cbuffer와 volumes의 위치가 다르다");
 }
 
 void ProbeVisualization::Initialize(void)
@@ -208,9 +208,8 @@ void ProbeVisualization::DrawSpheres(GraphicsContext& context, const Camera& cam
 
     Constants constants;
     constants.viewProj = camera.GetViewProjMatrix();
-    constants.grid = probes.grid;
     XMStoreFloat3(&constants.cameraPosition, camera.GetPosition());
-    constants.radius = settings.radiusPerSpacing * GetShortestProbeSpacing(probes.grid);
+    constants.radiusPerSpacing = settings.radiusPerSpacing;
     constants.showGuideTexelBorders = settings.showGuideTexelBorders ? 1u : 0u;
     constants.highlightedProbe = highlightedGuideTexel ? highlightedGuideTexel->probe : kNoHighlightedGuideTexel;
     constants.highlightedGuideTexel = highlightedGuideTexel ? highlightedGuideTexel->texel : kNoHighlightedGuideTexel;
@@ -228,18 +227,18 @@ void ProbeVisualization::DrawSpheres(GraphicsContext& context, const Camera& cam
     context.SetDynamicDescriptor(kInputs, 0, probes.irradiance.GetSRV());
     context.SetDynamicDescriptor(kInputs, 1, probes.backFaceRatio.GetSRV());
     context.SetDynamicDescriptor(kInputs, 2, probes.offset.GetSRV());
-    context.DrawInstanced(kVerticesPerQuad, GetProbeCount(probes.grid));
+    context.DrawInstanced(kVerticesPerQuad, volumes.probeCount);
 }
 
-std::optional<uint32_t> ProbeVisualization::FindProbeUnderCursor(const Camera& camera, const IrradianceProbeGrid& grid, float radiusPerSpacing)
+std::optional<uint32_t> ProbeVisualization::FindProbeUnderCursor(const Camera& camera, const ProbeVolumeList& volumes, float radiusPerSpacing)
 {
     const ImVec2 cursor = ImGui::GetMousePos();
-    const float radius = radiusPerSpacing * GetShortestProbeSpacing(grid);
     std::optional<uint32_t> nearest;
     float nearestDistance = FLT_MAX;
-    for (uint32_t probe = 0; probe < GetProbeCount(grid); ++probe)
+    for (uint32_t probe = 0; probe < volumes.probeCount; ++probe)
     {
-        const Vector3 position = ProbeReadback::GetProbePosition(grid, probe);
+        const float radius = radiusPerSpacing * GetShortestProbeSpacing(FindVolumeOfProbe(volumes, probe).grid);
+        const Vector3 position = ProbeReadback::GetProbePosition(volumes, probe);
         ImVec2 center;
         if (!SceneEditor::ProjectToScene(camera, position, center))
             continue;
@@ -264,7 +263,7 @@ void ProbeVisualization::DrawDistanceLines(GraphicsContext& context, const Camer
 
     LineConstants constants;
     constants.viewProj = camera.GetViewProjMatrix();
-    constants.grid = probes.grid;
+    constants.grid = FindVolumeOfProbe(probes.volumes, probe).grid;
     constants.probe = probe;
     constants.distanceTexelsPerSide = probes.distanceTexelsPerSide;
     constants.highlightedRay = highlightedRay.value_or(kNoHighlightedRay);
@@ -317,13 +316,14 @@ void ProbeVisualization::DrawGuideTexelLines(GraphicsContext& context, const Cam
     ScopedTimer _prof(L"Probe Guide Lines", context);
 
     const bool highlightsTexelOfProbe = highlightedGuideTexel && highlightedGuideTexel->probe == probe;
+    const IrradianceProbeGrid& grid = FindVolumeOfProbe(probes.volumes, probe).grid;
 
     const GuideLineConstants constants = {
         .viewProj = camera.GetViewProjMatrix(),
         .probe = probe,
         .highlightedTexel = highlightsTexelOfProbe ? highlightedGuideTexel->texel : kNoHighlightedGuideTexel,
-        .length = kGuideLineLengthPerSpacing * GetShortestProbeSpacing(probes.grid),
-        .grid = probes.grid,
+        .length = kGuideLineLengthPerSpacing * GetShortestProbeSpacing(grid),
+        .grid = grid,
     };
     context.SetRootSignature(s_GuideLineRootSignature);
     context.SetPipelineState(s_GuideLinePSO);
@@ -342,7 +342,7 @@ void ProbeVisualization::DrawOffsetLines(GraphicsContext& context, const Camera&
 {
     ScopedTimer _prof(L"Probe Offset Lines", context);
 
-    const OffsetLineConstants constants = { .viewProj = camera.GetViewProjMatrix(), .grid = probes.grid };
+    const OffsetLineConstants constants = { .viewProj = camera.GetViewProjMatrix(), .volumes = probes.volumes };
     context.SetRootSignature(s_OffsetLineRootSignature);
     context.SetPipelineState(s_OffsetLinePSO);
     context.SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
@@ -353,7 +353,7 @@ void ProbeVisualization::DrawOffsetLines(GraphicsContext& context, const Camera&
     context.SetViewportAndScissor(0, 0, g_SceneOverlayBuffer.GetWidth(), g_SceneOverlayBuffer.GetHeight());
     context.SetDynamicConstantBufferView(kOffsetLineConstants, sizeof(constants), &constants);
     context.SetDynamicDescriptor(kOffsetLineInputs, 0, probes.offset.GetSRV());
-    context.DrawInstanced(kVerticesPerLine, GetProbeCount(probes.grid));
+    context.DrawInstanced(kVerticesPerLine, probes.volumes.probeCount);
 }
 
 void ProbeVisualization::DrawContribution(GraphicsContext& context, const Camera& camera, const ProbeVolumeList& volumes, StructuredBuffer& contribution,

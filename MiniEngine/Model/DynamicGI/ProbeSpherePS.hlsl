@@ -25,16 +25,16 @@ bool IsOnGuideTexelBorder(float3 normal)
     return any(distanceToBorder < borderWidth);
 }
 
-bool IsHighlightedGuideTexel(uint3 probeCoordinate, float3 normal)
+bool IsHighlightedGuideTexel(uint probe, float3 normal)
 {
-    return GetProbeIndex(Grid, probeCoordinate) == HighlightedProbe && GetProbeGuideTexelIndex(normal) == HighlightedGuideTexel;
+    return probe == HighlightedProbe && GetProbeGuideTexelIndex(normal) == HighlightedGuideTexel;
 }
 
-float3 DrawGuideTexelBorder(float3 color, uint3 probeCoordinate, float3 normal)
+float3 DrawGuideTexelBorder(float3 color, uint probe, float3 normal)
 {
     if (ShowGuideTexelBorders == 0 || !IsOnGuideTexelBorder(normal))
         return color;
-    return IsHighlightedGuideTexel(probeCoordinate, normal) ? kHighlightedGuideTexelBorderColor : kGuideTexelBorderColor;
+    return IsHighlightedGuideTexel(probe, normal) ? kHighlightedGuideTexelBorderColor : kGuideTexelBorderColor;
 }
 
 ProbeQuadPixel main(ProbeQuadVertex vertex)
@@ -43,7 +43,7 @@ ProbeQuadPixel main(ProbeQuadVertex vertex)
     const float3 direction = normalize(vertex.worldPosition - CameraPosition);
     const float3 fromCenter = CameraPosition - vertex.probePosition;
     const float halfB = dot(fromCenter, direction);
-    const float discriminant = halfB * halfB - (dot(fromCenter, fromCenter) - Radius * Radius);
+    const float discriminant = halfB * halfB - (dot(fromCenter, fromCenter) - vertex.radius * vertex.radius);
     
     // ray가 sphere와 교차하지 않는 pixel은 버린다
     if (discriminant < 0.0)
@@ -51,16 +51,17 @@ ProbeQuadPixel main(ProbeQuadVertex vertex)
 
     // sphere 앞쪽 교점과 normal을 구한다
     const float3 hit = CameraPosition + (-halfB - sqrt(discriminant)) * direction;
-    const float3 normal = (hit - vertex.probePosition) / Radius;
+    const float3 normal = (hit - vertex.probePosition) / vertex.radius;
     const float4 clipPosition = mul(ViewProj, float4(hit, 1.0));
     
     // probe의 normal 방향 irradiance를 구하고, quad 뒤에 있는 교점의 depth를 구한다
     ProbeQuadPixel pixel;
-    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, GetProbeIndex(Grid, vertex.probeCoordinate));
-    const bool inactive = GetProbeActiveWeight(volume.weighting.classification, volume.weighting.maxBackFaceRatio, ProbesBackFaceRatio, Grid, vertex.probeCoordinate) == 0.0;
-    const float3 irradiance = SampleProbeIrradiance(ProbesIrradiance, LinearClamp, Grid, vertex.probeCoordinate, normal);
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, vertex.probe);
+    const uint3 probeCoordinate = GetProbeCoordinate(volume.grid, vertex.probe);
+    const bool inactive = GetProbeActiveWeight(volume.weighting.classification, volume.weighting.maxBackFaceRatio, ProbesBackFaceRatio, volume.grid, probeCoordinate) == 0.0;
+    const float3 irradiance = SampleProbeIrradiance(ProbesIrradiance, LinearClamp, volume.grid, probeCoordinate, normal);
     pixel.color = inactive && dot(normal, -direction) < kInactiveRingCosine ?
-        float4(1.0, 0.0, 0.0, 1.0) : float4(DrawGuideTexelBorder(irradiance, vertex.probeCoordinate, normal), 1.0);
+        float4(1.0, 0.0, 0.0, 1.0) : float4(DrawGuideTexelBorder(irradiance, vertex.probe, normal), 1.0);
     pixel.depth = min(clipPosition.z / clipPosition.w, vertex.position.z);
     
     return pixel;

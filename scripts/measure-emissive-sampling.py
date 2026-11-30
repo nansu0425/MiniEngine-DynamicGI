@@ -48,7 +48,7 @@ def measure_samples(session, samples_per_probe):
 
 
 def probe_counts(session):
-    probes = session.ask_ok('gi profile frames=1', timeout=WAIT_TIMEOUT)['conditions']['Probes']
+    probes = session.ask_ok('gi profile frames=1', timeout=WAIT_TIMEOUT)['conditions']['Probes per Volume']
     return probes.split(' = ')[0].replace(' x ', 'x')
 
 

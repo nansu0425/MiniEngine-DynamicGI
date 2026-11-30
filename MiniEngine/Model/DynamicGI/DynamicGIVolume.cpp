@@ -31,6 +31,7 @@ namespace
     const char* kFacingNormalNames[] = { "Geometry", "Shading" };
 
     const ImU32 kVolumeColor = IM_COL32(64, 200, 255, 255);
+    const ImVec4 kOverProbeLimitColor(1.0f, 0.35f, 0.2f, 1.0f);
     const ImU32 kSelectedVolumeColor = IM_COL32(255, 128, 16, 255);
 
     AxisAlignedBox MakeBounds(Vector3 center, Vector3 size)
@@ -92,7 +93,15 @@ namespace
         ImGui::SetItemTooltip("Sets the volume to the bounds of the model.");
     }
 
-    void ShowProbeGrid(ProbeLighting::Volume& volume)
+    uint32_t CountProbesOfAllVolumes(const DynamicGIVolumeComponent& shown, const ProbeLighting::Volume& edited)
+    {
+        std::vector<ProbeLighting::Volume> volumes;
+        for (const DynamicGIVolumeComponent* volume : FindDynamicGIVolumes())
+            volumes.push_back(volume == &shown ? edited : volume->GetVolume());
+        return ProbeLighting::CountProbes(volumes);
+    }
+
+    void ShowProbeGrid(const DynamicGIVolumeComponent& shown, ProbeLighting::Volume& volume)
     {
         Vector3& spacing = volume.settings.probeSpacing;
         float spacingValues[3] = { spacing.GetX(), spacing.GetY(), spacing.GetZ() };
@@ -102,6 +111,12 @@ namespace
             "Each axis gets as many probes as fit in the size of the volume, rounded up, and the grid is centered in the volume.");
         const IrradianceProbeGrid grid = ProbeLighting::DescribeGrid(volume);
         ImGui::Text("Probes: %u x %u x %u = %u", grid.counts[0], grid.counts[1], grid.counts[2], GetProbeCount(grid));
+        const uint32_t probesOfAllVolumes = CountProbesOfAllVolumes(shown, volume);
+        ImGui::Text("Probes of All Volumes: %u", probesOfAllVolumes);
+        ImGui::SetItemTooltip("All Dynamic GI Volumes share one probe atlas, which holds at most %u probes.", ProbeLighting::kMaxProbeCount);
+        if (probesOfAllVolumes > ProbeLighting::kMaxProbeCount)
+            ImGui::TextColored(kOverProbeLimitColor, "Over %u probes, so the probes do not update and the Probe source gives no indirect light.",
+                ProbeLighting::kMaxProbeCount);
     }
 
     void ShowProbeSettings(ProbeLighting::Settings& probe)
@@ -350,7 +365,7 @@ void ShowDynamicGIVolumeDetails(DynamicGIVolumeComponent& volume)
 
     ProbeLighting::Volume edited = volume.GetVolume();
     ImGui::SeparatorText("Probes");
-    ShowProbeGrid(edited);
+    ShowProbeGrid(volume, edited);
     ShowProbeSettings(edited.settings);
     ImGui::SeparatorText("Weighting");
     ShowWeightingSettings(edited.settings.weighting);
@@ -367,12 +382,28 @@ void DrawSelectedDynamicGIVolume(GraphicsContext& context, const Camera& camera)
         DynamicGIVolumeBox::Draw(context, camera, volume->GetVolume().bounds);
 }
 
-const DynamicGIVolumeComponent* FindDynamicGIVolume(void)
+std::string GetDynamicGIVolumeName(uint32_t number)
 {
-    for (const Scene::Object* object : Scene::GetObjects())
+    const std::string name = "Dynamic GI Volume";
+    return number == 1 ? name : name + " " + std::to_string(number);
+}
+
+std::vector<const DynamicGIVolumeComponent*> FindDynamicGIVolumes(void)
+{
+    std::vector<const DynamicGIVolumeComponent*> volumes;
+    for (const Scene::Object* object : Scene::GetOptionalObjects())
     {
-        if (const DynamicGIVolumeComponent* volume = object->FindComponent<DynamicGIVolumeComponent>())
-            return volume;
+        const DynamicGIVolumeComponent* volume = object->FindComponent<DynamicGIVolumeComponent>();
+        if (volume != nullptr && Scene::HasObject(*object))
+            volumes.push_back(volume);
     }
-    return nullptr;
+    return volumes;
+}
+
+std::vector<ProbeLighting::Volume> ListDynamicGIVolumes(void)
+{
+    std::vector<ProbeLighting::Volume> volumes;
+    for (const DynamicGIVolumeComponent* volume : FindDynamicGIVolumes())
+        volumes.push_back(volume->GetVolume());
+    return volumes;
 }

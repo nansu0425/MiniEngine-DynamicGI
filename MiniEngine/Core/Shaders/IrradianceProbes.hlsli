@@ -30,6 +30,11 @@ float3 DecodeOctahedral(float2 coordinate)
     return normalize(direction);
 }
 
+float GetShortestProbeSpacing(IrradianceProbeGrid grid)
+{
+    return min(grid.spacing.x, min(grid.spacing.y, grid.spacing.z));
+}
+
 uint GetProbeCount(IrradianceProbeGrid grid)
 {
     return grid.counts.x * grid.counts.y * grid.counts.z;
