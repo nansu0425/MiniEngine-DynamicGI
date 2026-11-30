@@ -28,6 +28,7 @@ public:
         float innerConeAngle;
         float outerConeAngle;
         std::optional<float> range;
+        DirectionalLightShadow shadow;
     };
 
     explicit LightComponent(Type type);

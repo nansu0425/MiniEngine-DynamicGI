@@ -4,6 +4,8 @@
 
 constexpr uint32_t kMaxLocalLights = 8;
 
+enum class DirectionalLightShadow : uint32_t { kMap, kRay };
+
 __declspec(align(16)) struct LocalLight
 {
     DirectX::XMFLOAT3 position;
@@ -23,4 +25,5 @@ __declspec(align(16)) struct SceneLights
     Math::Vector3 skyRadiance;
     LocalLight localLights[kMaxLocalLights];
     uint32_t localLightCount;
+    DirectionalLightShadow directionalLightShadow;
 };

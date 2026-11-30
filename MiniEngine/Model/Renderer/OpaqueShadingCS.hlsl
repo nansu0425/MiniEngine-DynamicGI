@@ -4,6 +4,7 @@
 #include "Core/Shaders/IrradianceProbes.hlsli"
 #include "Core/Shaders/SceneLights.hlsli"
 #include "Model/Raytracing/LocalLightReflection.hlsli"
+#include "Model/Raytracing/DirectionalLightVisibility.hlsli"
 #include "Core/Shaders/SpecularDemodulation.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
@@ -74,6 +75,17 @@ float3 GetLocalLightsRadiance(RasterSurface surface, float3 view)
     return ReflectLocalLights(surface, brdf, Lights);
 }
 
+float GetPixelDirectionalLightVisibility(RasterSurface surface)
+{
+    if (Lights.directionalLightShadow == kDirectionalLightShadowRay)
+    {
+        const bool lit = any(Lights.directionalLightIlluminance != 0.0);
+        return lit && IsDirectionalLightVisible(surface, Lights.directionalLightDirection) ? 1.0 : 0.0;
+    }
+    const float3 shadowCoord = mul(ShadowMatrix, float4(surface.position, 1.0)).xyz;
+    return GetDirectionalLightVisibility(ShadowMap, ShadowMapSampler, shadowCoord, surface.vertexNormal, Lights.directionalLightDirection);
+}
+
 float3 GetSceneColor(RasterSurface surface, uint2 pixel)
 {
     if (ShadingOutput == kShadingOutputIndirectIrradiance)
@@ -89,9 +101,7 @@ float3 GetSceneColor(RasterSurface surface, uint2 pixel)
     if (ShadingOutput == kShadingOutputIndirectRadiance)
         return indirectRadiance;
 
-    const float3 shadowCoord = mul(ShadowMatrix, float4(surface.position, 1.0)).xyz;
-    const float directionalLightVisibility = GetDirectionalLightVisibility(ShadowMap, ShadowMapSampler, shadowCoord, surface.vertexNormal, Lights.directionalLightDirection);
-    return GetOutgoingRadiance(surface, view, directionalLightVisibility, Lights, indirectRadiance) + GetLocalLightsRadiance(surface, view);
+    return GetOutgoingRadiance(surface, view, GetPixelDirectionalLightVisibility(surface), Lights, indirectRadiance) + GetLocalLightsRadiance(surface, view);
 }
 
 [numthreads(8, 8, 1)]

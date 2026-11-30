@@ -1058,6 +1058,7 @@ SceneLights ModelViewer::DescribeSceneLights(void) const
         .directionalLightDirection = m_DirectionalLight.GetDirection(),
         .directionalLightIlluminance = m_DirectionalLight.GetProperties().enabled ? m_DirectionalLight.GetIlluminance() : Vector3(kZero),
         .skyRadiance = m_Sky.GetProperties().enabled ? m_Sky.GetRadiance() : Vector3(kZero),
+        .directionalLightShadow = m_DirectionalLight.GetProperties().shadow,
     };
     for (const Scene::Object* object : Scene::GetObjects())
     {

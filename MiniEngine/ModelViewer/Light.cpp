@@ -43,6 +43,7 @@ const ImU32 kInnerConeColor = IM_COL32(255, 200, 0, 140);
 const ImU32 kSelectedColor = IM_COL32(255, 128, 16, 255);
 const ImU32 kDisabledLightColor = IM_COL32(128, 128, 128, 255);
 const ImU32 kDisabledInnerConeColor = IM_COL32(128, 128, 128, 140);
+const char* const kDirectionalLightShadowNames[] = { "Map", "Ray" };
 
 ImU32 GetIconColor(const LightComponent& light)
 {
@@ -102,7 +103,7 @@ std::vector<std::string> LightComponent::ListSettingKeys(Type type)
     {
     case Type::Point: return { "Type", "Enabled", "Position", "Color", "Intensity", "Range" };
     case Type::Spot: return { "Type", "Enabled", "Direction", "Up", "Position", "Color", "Intensity", "Range", "Inner Cone Angle", "Outer Cone Angle" };
-    default: return { "Type", "Enabled", "Direction", "Up", "Position", "Color", "Intensity" };
+    default: return { "Type", "Enabled", "Direction", "Up", "Position", "Color", "Intensity", "Shadow" };
     }
 }
 
@@ -118,6 +119,7 @@ LightComponent::Properties LightComponent::GetDefaultProperties(Type type)
     properties.innerConeAngle = kDefaultInnerConeAngle;
     properties.outerConeAngle = kDefaultOuterConeAngle;
     properties.range = std::nullopt;
+    properties.shadow = DirectionalLightShadow::kMap;
     return properties;
 }
 
@@ -130,6 +132,20 @@ void LightComponent::ResetTransform()
 {
     m_Properties.rotation = Matrix3(kIdentity);
     m_Properties.position = Vector3(kZero);
+}
+
+const char* GetShadowName(DirectionalLightShadow shadow)
+{
+    return kDirectionalLightShadowNames[(int)shadow];
+}
+
+bool ReadShadowName(const std::string& text, DirectionalLightShadow& shadow)
+{
+    const auto name = std::find(std::begin(kDirectionalLightShadowNames), std::end(kDirectionalLightShadowNames), text);
+    if (name == std::end(kDirectionalLightShadowNames))
+        return false;
+    shadow = (DirectionalLightShadow)(name - std::begin(kDirectionalLightShadowNames));
+    return true;
 }
 
 bool IsColor(Vector3 color)
@@ -173,6 +189,8 @@ void LightComponent::SaveSettings(IniFile::Values& values) const
         values["Inner Cone Angle"] = MeasurementConditions::FormatFloat(m_Properties.innerConeAngle);
         values["Outer Cone Angle"] = MeasurementConditions::FormatFloat(m_Properties.outerConeAngle);
     }
+    if (m_Type == Type::Directional)
+        values["Shadow"] = GetShadowName(m_Properties.shadow);
 }
 
 void LightComponent::LoadSettings(const IniFile::Values& values)
@@ -216,6 +234,8 @@ void LightComponent::LoadSettings(const IniFile::Values& values)
         properties.innerConeAngle = innerConeAngle;
         properties.outerConeAngle = outerConeAngle;
     }
+    if (m_Type == Type::Directional)
+        SettingValues::ReadName(values, "Shadow", kDirectionalLightShadowNames, properties.shadow);
     m_Properties = properties;
 }
 
@@ -245,6 +265,8 @@ void DescribeDirectionalLightConditions(const LightComponent& light, Measurement
     values["light up"] = SettingValues::FormatVector(properties.rotation.GetY());
     values["light color"] = SettingValues::FormatVector(properties.color);
     values["light intensity"] = MeasurementConditions::FormatFloat(properties.intensity);
+    if (properties.shadow != DirectionalLightShadow::kMap)
+        values["light shadow"] = GetShadowName(properties.shadow);
 }
 
 void ReadRotationConditions(const MeasurementConditions::Values& values, const std::string& prefix, MeasurementConditions::Reading& reading, Matrix3& rotation)
@@ -275,6 +297,9 @@ void ReadDirectionalLightConditions(LightComponent& light, const MeasurementCond
     ReadEnabledCondition(values, "light ", reading, properties.enabled);
     ReadRotationConditions(values, "light ", reading, properties.rotation);
     ReadColorAndIntensityConditions(values, "light ", reading, properties);
+    properties.shadow = DirectionalLightShadow::kMap;
+    if (values.count("light shadow") != 0)
+        MeasurementConditions::ReadValue(values, "light shadow", reading, [&properties](const std::string& text) { return ReadShadowName(text, properties.shadow); });
     reading.applies.push_back([&light, properties] { light.SetProperties(properties); });
 }
 
@@ -449,6 +474,7 @@ ControlChannel::Fields DescribeDirectionalLight(const LightComponent& light)
         .Float("azimuth", GetAzimuth(direction))
         .Object("color", DescribeColor(properties.color))
         .Float("intensity", properties.intensity)
+        .Text("shadow", GetShadowName(properties.shadow))
         .Object("position", ControlChannel::DescribeVector(properties.position));
 }
 
@@ -622,6 +648,7 @@ void RegisterDirectionalLight(LightComponent& light)
         "and keeps the color and intensity, as Reset Transform in the Details panel does. It is a KHR_lights_punctual directional light and goes along the local -Z of its transform. "
         "Its Type, which editor get gives and the scene file keeps, is Directional, and light set does not change it. "
         "editor set Directional Light: Enabled=0 turns it off, so it lights nothing and the shadow map is not drawn, and Enabled=1 turns it back on. "
+        "editor set Directional Light: Shadow=Ray finds whether the light reaches an opaque surface on screen with a ray toward the light, and Shadow=Map with the shadow map. "
         "The Point Light and Spot Light, which editor add puts in the scene, are the other types, and editor set changes them. "
         "rotation=<x>,<y>,<z>,<w> is the quaternion of the transform, as a glTF node's rotation. "
         "direction=<x>,<y>,<z> points from a surface toward the light, the local +Z, and is normalized. "
@@ -862,6 +889,16 @@ void ShowRange(std::optional<float>& range)
         "While the light is selected, the scene shows the range.");
 }
 
+void ShowShadow(DirectionalLightShadow& shadow)
+{
+    int selected = (int)shadow;
+    if (ImGui::Combo("Shadow", &selected, kDirectionalLightShadowNames, IM_ARRAYSIZE(kDirectionalLightShadowNames)))
+        shadow = (DirectionalLightShadow)selected;
+    ImGui::SetItemTooltip("How the raster finds whether the light reaches an opaque surface. Map reads the shadow map, "
+        "and Ray traces a ray from the surface toward the light, so the shadow is hard. Transparent surfaces and Dynamic GI read the shadow map either way. "
+        "The scene file keeps it as Shadow.");
+}
+
 void ShowConeAngles(LightComponent::Properties& properties)
 {
     float innerConeAngle = properties.innerConeAngle;
@@ -900,6 +937,8 @@ void ShowLightDetails(LightComponent& light)
         ShowRange(properties.range);
     if (type == LightComponent::Type::Spot)
         ShowConeAngles(properties);
+    if (type == LightComponent::Type::Directional)
+        ShowShadow(properties.shadow);
 
     ImGui::SeparatorText("Transform");
     if (type != LightComponent::Type::Directional)
