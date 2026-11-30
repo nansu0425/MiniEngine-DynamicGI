@@ -21,6 +21,7 @@ struct ProbeCornerContribution
 struct SurfaceProbeContribution
 {
     uint hasSurface;
+    uint volume;
     float3 position;
     float3 distanceLookupPosition;
     float3 geometryNormal;

@@ -188,6 +188,7 @@
     <None Include="DynamicGI\ProbeClassification.hlsli" />
     <None Include="DynamicGI\ProbeRelocation.hlsli" />
     <None Include="DynamicGI\ProbeWeighting.hlsli" />
+    <None Include="DynamicGI\ProbeWeightingConstants.hlsli" />
     <None Include="DynamicGI\ProbeSphere.hlsli" />
     <None Include="DynamicGI\ProbeDistanceLine.hlsli" />
     <None Include="DynamicGI\ProbeOffsetLine.hlsli" />

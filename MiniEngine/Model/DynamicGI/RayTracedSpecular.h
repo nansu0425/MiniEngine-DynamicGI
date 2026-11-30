@@ -56,7 +56,7 @@ namespace RayTracedSpecular
     void Reset(void);
     uint32_t GetHistoryClears(void);
 
-    void Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes, const ProbeWeighting::Settings& weighting,
+    void Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes, const ProbeVolumeList& volumes,
         const GIFrameInputs& inputs, uint32_t width, uint32_t height);
     void Resolve(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
     void Accumulate(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);

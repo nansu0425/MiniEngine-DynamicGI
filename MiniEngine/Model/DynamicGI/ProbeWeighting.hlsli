@@ -4,19 +4,7 @@
 #include "Model/DynamicGI/ProbeVisibility.hlsli"
 #include "Model/DynamicGI/ProbeFacing.hlsli"
 #include "Model/DynamicGI/ProbeClassification.hlsli"
-
-struct ProbeWeighting
-{
-    uint visibility;
-    float selfShadowBias;
-    float chebyshevExponent;
-    float weightCrushThreshold;
-    uint facing;
-    float minFacingWeight;
-    uint facingNormal;
-    uint classification;
-    float maxBackFaceRatio;
-};
+#include "Model/DynamicGI/ProbeWeightingConstants.hlsli"
 
 bool InterpolatesTrilinearly(ProbeWeighting weighting)
 {

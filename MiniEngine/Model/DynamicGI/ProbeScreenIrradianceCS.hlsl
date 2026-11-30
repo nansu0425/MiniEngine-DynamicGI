@@ -1,13 +1,13 @@
 #include "Model/Renderer/GBufferTextures.hlsli"
 #include "Model/DynamicGI/ProbeWeighting.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
     uint Width;
     uint Height;
     uint DistanceTexelsPerSide;
-    ProbeWeighting Weighting;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float4> ProbesIrradiance : register(t6);
@@ -27,8 +27,9 @@ void main(uint2 DTid : SV_DispatchThreadID)
     if (!LoadGBuffer(DTid, surface))
         return;
 
+    const ProbeVolumeConstants volumeOfSurface = GetVolumeOfPoint(Volumes, surface.position);
     const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
-    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(Grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
+    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(volumeOfSurface.grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
     const ProbeLookupSurface lookupSurface = MakeProbeLookupSurface(surface.position, surface.geometryNormal, surface.shadingNormal);
-    ScreenIrradiance[DTid] = float4(SampleWeightedIrradianceProbes(Weighting, volume, LinearClamp, lookupSurface), 0.0);
+    ScreenIrradiance[DTid] = float4(SampleWeightedIrradianceProbes(volumeOfSurface.weighting, volume, LinearClamp, lookupSurface), 0.0);
 }

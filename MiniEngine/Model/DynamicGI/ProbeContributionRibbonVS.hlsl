@@ -42,9 +42,20 @@ float GetCornerPixels(float weight)
     return weight == 0.0 ? kOccludedCornerPixels : lerp(kMinCornerPixels, kMaxCornerPixels, weight);
 }
 
+IrradianceProbeGrid GetGridOfContribution(SurfaceProbeContribution contribution)
+{
+    return Volumes.volumes[contribution.volume].grid;
+}
+
 float3 GetCornerGridPosition(SurfaceProbeContribution contribution, uint corner)
 {
-    return GetProbeGridPosition(Grid, contribution.corners[corner].coordinate);
+    return GetProbeGridPosition(GetGridOfContribution(contribution), contribution.corners[corner].coordinate);
+}
+
+float GetNormalLength(SurfaceProbeContribution contribution)
+{
+    const float3 spacing = GetGridOfContribution(contribution).spacing;
+    return NormalLengthPerSpacing * min(spacing.x, min(spacing.y, spacing.z));
 }
 
 uint2 GetCellEdgeCorners(uint edge)
@@ -85,7 +96,7 @@ Ribbon DescribeRibbon(SurfaceProbeContribution contribution, uint index)
     else if (index < kFirstDistanceMeanRibbon)
     {
         ribbon.start = contribution.position;
-        ribbon.end = contribution.position + contribution.shadingNormal * NormalLength;
+        ribbon.end = contribution.position + contribution.shadingNormal * GetNormalLength(contribution);
         ribbon.pixels = kNormalPixels;
         ribbon.color = kNormalColor;
         ribbon.head = kArrowHead;

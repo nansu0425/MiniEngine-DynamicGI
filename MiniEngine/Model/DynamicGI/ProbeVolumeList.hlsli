@@ -4,6 +4,7 @@
 #include "Core/Shaders/IrradianceProbes.hlsli"
 #include "Model/DynamicGI/ProbeRays.hlsli"
 #include "Model/DynamicGI/ProbeRelocation.hlsli"
+#include "Model/DynamicGI/ProbeWeightingConstants.hlsli"
 #include "Model/DynamicGI/SpikeLimit.hlsli"
 
 static const uint kMaxProbeVolumes = 8;
@@ -11,15 +12,16 @@ static const uint kMaxProbeVolumes = 8;
 struct ProbeVolumeConstants
 {
     IrradianceProbeGrid grid;
+    float3 boundsMin;
     float blendWeight;
+    float3 boundsMax;
     float distanceSharpness;
     float backFaceDistanceScale;
     uint randomRayRotation;
     uint uniformRaysPerProbe;
     uint guidedRaysPerProbe;
     uint emissiveSamplesPerProbe;
-    uint classification;
-    float maxBackFaceRatio;
+    ProbeWeighting weighting;
     SpikeLimit spikeLimit;
     ProbeRelocation relocation;
 };
@@ -40,6 +42,32 @@ ProbeVolumeConstants GetVolumeOfProbe(ProbeVolumeList list, uint probe)
             volume = candidate;
     }
     return list.volumes[volume];
+}
+
+float GetDistanceToVolumeBounds(ProbeVolumeConstants volume, float3 position)
+{
+    return length(max(max(volume.boundsMin - position, position - volume.boundsMax), 0.0));
+}
+
+uint GetVolumeIndexOfPoint(ProbeVolumeList list, float3 position)
+{
+    uint nearest = 0;
+    float nearestDistance = GetDistanceToVolumeBounds(list.volumes[0], position);
+    for (uint candidate = 1; candidate < list.volumeCount && nearestDistance > 0.0; ++candidate)
+    {
+        const float distance = GetDistanceToVolumeBounds(list.volumes[candidate], position);
+        if (distance < nearestDistance)
+        {
+            nearest = candidate;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
+ProbeVolumeConstants GetVolumeOfPoint(ProbeVolumeList list, float3 position)
+{
+    return list.volumes[GetVolumeIndexOfPoint(list, position)];
 }
 
 ProbeRays CombineProbeRays(SharedProbeRays sharedRays, ProbeVolumeConstants volume)

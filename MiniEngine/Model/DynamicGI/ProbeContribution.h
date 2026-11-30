@@ -30,6 +30,7 @@ namespace ProbeContribution
     struct Surface
     {
         uint32_t hasSurface;
+        uint32_t volume;
         DirectX::XMFLOAT3 position;
         DirectX::XMFLOAT3 distanceLookupPosition;
         DirectX::XMFLOAT3 geometryNormal;
@@ -56,7 +57,7 @@ namespace ProbeContribution
     void Shutdown(void);
 
     uint32_t CaptureSurface(DirectX::XMUINT2 scenePixel);
-    void Measure(const ProbeWeighting::Settings& weighting, const RaytracingScene& scene);
+    void Measure(const ProbeVolumeList& volumes, const RaytracingScene& scene);
 
     const std::optional<Readback>& GetReadback(void);
     StructuredBuffer& GetSurfaceBuffer(void);

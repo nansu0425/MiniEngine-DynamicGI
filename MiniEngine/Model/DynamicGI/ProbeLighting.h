@@ -77,7 +77,7 @@ namespace ProbeLighting
     Progress GetProgress(void);
 
     void Update(ComputeContext& context, const Volume& volume, const GIFrameInputs& inputs);
-    void EstimateScreenIrradiance(ComputeContext& context, const ProbeWeighting::Settings& weighting, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
+    void EstimateScreenIrradiance(ComputeContext& context, const ProbeVolumeList& volumes, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
     Probes GetProbes(void);
     RayCounts GetRayCountsOfProbe(uint32_t probe);

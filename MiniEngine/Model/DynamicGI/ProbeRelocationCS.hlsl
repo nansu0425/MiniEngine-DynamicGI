@@ -90,7 +90,7 @@ float4 RelocateProbe(ProbeVolumeConstants volume, ProbeRays rays, float3 gridPos
 {
     const float3 position = gridPosition + offset;
     const NearbyFaces faces = FindNearbyFaces(volume.grid, rays, position);
-    if (IsProbeInsideGeometry(volume.maxBackFaceRatio, faces.backFaceRatio))
+    if (IsProbeInsideGeometry(volume.weighting.maxBackFaceRatio, faces.backFaceRatio))
         return PushThroughClosestBackFace(volume.relocation, offset, faces.closestBackFace);
     if (faces.closestFrontFaceDistance < volume.relocation.minFrontFaceDistance)
         return KeepAwayFromClosestFrontFace(volume, position, offset, faces);

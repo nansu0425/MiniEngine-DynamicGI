@@ -1,14 +1,14 @@
 #include "Model/Renderer/GBufferTextures.hlsli"
 #include "Model/DynamicGI/ProbeWeighting.hlsli"
 #include "Model/DynamicGI/ProbeContribution.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
     uint2 Pixel;
     uint CapturesSurface;
     uint DistanceTexelsPerSide;
-    ProbeWeighting Weighting;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float4> ProbesIrradiance : register(t6);
@@ -36,12 +36,16 @@ void main()
         return;
     }
 
+    result.volume = GetVolumeIndexOfPoint(Volumes, result.position);
+    const ProbeVolumeConstants volumeOfSurface = Volumes.volumes[result.volume];
+    const IrradianceProbeGrid grid = volumeOfSurface.grid;
+    const ProbeWeighting weighting = volumeOfSurface.weighting;
     const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
-    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(Grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
+    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
     const ProbeLookupSurface lookupSurface = MakeProbeLookupSurface(result.position, result.geometryNormal, result.shadingNormal);
-    const WeightedProbeCorners probes = GetWeightedProbeCorners(Weighting, volume, LinearClamp, lookupSurface);
+    const WeightedProbeCorners probes = GetWeightedProbeCorners(weighting, volume, LinearClamp, lookupSurface);
     result.distanceLookupPosition = probes.distanceLookupPosition;
-    result.comparesDistance = Weighting.visibility == kProbeVisibilityChebyshev;
+    result.comparesDistance = weighting.visibility == kProbeVisibilityChebyshev;
     result.fallsBackToTrilinear = probes.fallsBackToTrilinear;
     result.irradiance = 0.0;
     [unroll]
@@ -51,12 +55,12 @@ void main()
         contribution.coordinate = probes.corners[corner].coordinate;
         contribution.position = GetProbePosition(volume.positions, contribution.coordinate);
         contribution.trilinearWeight = probes.corners[corner].trilinearWeight;
-        contribution.backFaceRatio = GetProbeBackFaceRatio(ProbesBackFaceRatio, Grid, contribution.coordinate);
+        contribution.backFaceRatio = GetProbeBackFaceRatio(ProbesBackFaceRatio, grid, contribution.coordinate);
         contribution.activeWeight = probes.activeWeights[corner];
         contribution.visibilityWeight = probes.visibilityWeights[corner];
         contribution.facingWeight = probes.facingWeights[corner];
         contribution.weight = probes.weights[corner] / probes.weightSum;
-        contribution.irradiance = SampleProbeIrradiance(ProbesIrradiance, LinearClamp, Grid, contribution.coordinate, result.shadingNormal);
+        contribution.irradiance = SampleProbeIrradiance(ProbesIrradiance, LinearClamp, grid, contribution.coordinate, result.shadingNormal);
         const ProbeDistanceSample distanceSample = SampleProbeDistance(volume, LinearClamp, contribution.coordinate, result.distanceLookupPosition);
         contribution.distance = distanceSample.distance;
         contribution.distanceMean = distanceSample.moments.x;
@@ -64,8 +68,8 @@ void main()
         result.corners[corner] = contribution;
     }
 
-    result.shadingIrradiance = InterpolatesTrilinearly(Weighting) ?
-        SampleIrradianceProbes(ProbesIrradiance, LinearClamp, Grid, result.position, result.shadingNormal) :
-        SampleWeightedIrradianceProbes(Weighting, volume, LinearClamp, lookupSurface);
+    result.shadingIrradiance = Volumes.volumeCount == 1 && InterpolatesTrilinearly(weighting) ?
+        SampleIrradianceProbes(ProbesIrradiance, LinearClamp, grid, result.position, result.shadingNormal) :
+        SampleWeightedIrradianceProbes(weighting, volume, LinearClamp, lookupSurface);
     Contribution[0] = result;
 }

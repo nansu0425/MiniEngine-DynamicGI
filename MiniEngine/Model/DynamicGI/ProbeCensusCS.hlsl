@@ -23,7 +23,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
 
     const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
     const uint3 coordinate = GetProbeCoordinate(volume.grid, probe);
-    if (IsProbeInsideGeometry(volume.maxBackFaceRatio, GetProbeBackFaceRatio(ProbesBackFaceRatio, volume.grid, coordinate)))
+    if (IsProbeInsideGeometry(volume.weighting.maxBackFaceRatio, GetProbeBackFaceRatio(ProbesBackFaceRatio, volume.grid, coordinate)))
         Census.InterlockedAdd(kInsideGeometryAddress, 1);
     const uint result = GetProbeRelocationResult(MakeProbePositions(volume.grid, ProbesOffset), coordinate);
     Census.InterlockedAdd(kFirstRelocationResultAddress + 4 * result, 1);

@@ -99,12 +99,13 @@ namespace
     __declspec(align(16)) struct RibbonConstants
     {
         Matrix4 viewProj;
-        IrradianceProbeGrid grid;
         XMFLOAT2 viewportSize;
         float nearClip;
-        float normalLength;
+        float normalLengthPerSpacing;
         uint32_t hoveredCorner;
+        ProbeVolumeList volumes;
     };
+    static_assert(offsetof(RibbonConstants, volumes) == 96, "ProbeContributionRibbon.hlsli의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct OffsetLineConstants
     {
@@ -355,20 +356,20 @@ void ProbeVisualization::DrawOffsetLines(GraphicsContext& context, const Camera&
     context.DrawInstanced(kVerticesPerLine, GetProbeCount(probes.grid));
 }
 
-void ProbeVisualization::DrawContribution(GraphicsContext& context, const Camera& camera, const IrradianceProbeGrid& grid, StructuredBuffer& contribution,
+void ProbeVisualization::DrawContribution(GraphicsContext& context, const Camera& camera, const ProbeVolumeList& volumes, StructuredBuffer& contribution,
     std::optional<uint32_t> hoveredCorner)
 {
     ScopedTimer _prof(L"Probe Contribution Ribbons", context);
 
     RibbonConstants constants;
     constants.viewProj = camera.GetViewProjMatrix();
-    constants.grid = grid;
     const uint32_t width = g_SceneOverlayBuffer.GetWidth();
     const uint32_t height = g_SceneOverlayBuffer.GetHeight();
     constants.viewportSize = XMFLOAT2((float)width, (float)height);
     constants.nearClip = camera.GetNearClip();
-    constants.normalLength = kNormalLengthPerSpacing * GetShortestProbeSpacing(grid);
+    constants.normalLengthPerSpacing = kNormalLengthPerSpacing;
     constants.hoveredCorner = hoveredCorner.value_or(kNoHoveredCorner);
+    constants.volumes = volumes;
 
     context.SetRootSignature(s_RibbonRootSignature);
     context.SetPipelineState(s_RibbonPSO);

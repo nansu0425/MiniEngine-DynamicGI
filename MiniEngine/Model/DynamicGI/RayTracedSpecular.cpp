@@ -94,11 +94,11 @@ namespace
         uint32_t height;
         uint32_t seed;
         uint32_t distanceTexelsPerSide;
-        ProbeWeighting::Constants weighting;
-        IrradianceProbeGrid grid;
+        ProbeVolumeList volumes;
         float traceBelowRoughness;
         float probeAboveRoughness;
     };
+    static_assert(offsetof(Constants, volumes) == 544, "RayTracedSpecularCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct SameSurfaceThresholds
     {
@@ -494,7 +494,7 @@ uint32_t RayTracedSpecular::GetHistoryClears(void)
 }
 
 void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes,
-    const ProbeWeighting::Settings& weighting, const GIFrameInputs& inputs, uint32_t width, uint32_t height)
+    const ProbeVolumeList& volumes, const GIFrameInputs& inputs, uint32_t width, uint32_t height)
 {
     ScopedTimer _prof(kTraceScope, context);
 
@@ -508,8 +508,7 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     s_SeedOfLastTrace = s_Frame++;
     constants.seed = s_SeedOfLastTrace;
     constants.distanceTexelsPerSide = probes.distanceTexelsPerSide;
-    constants.weighting = ProbeWeighting::DescribeConstants(weighting);
-    constants.grid = probes.grid;
+    constants.volumes = volumes;
     constants.traceBelowRoughness = settings.traceBelowRoughness;
     constants.probeAboveRoughness = settings.probeAboveRoughness;
 

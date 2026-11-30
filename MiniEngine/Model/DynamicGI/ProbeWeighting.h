@@ -48,8 +48,8 @@ namespace ProbeWeighting
         };
     }
 
-    inline bool InterpolatesTrilinearly(const Settings& settings)
+    inline bool InterpolatesTrilinearly(const Constants& constants)
     {
-        return settings.visibility == Visibility::kNone && !settings.facing && !settings.classification;
+        return constants.visibility == (uint32_t)Visibility::kNone && constants.facing == 0 && constants.classification == 0;
     }
 }

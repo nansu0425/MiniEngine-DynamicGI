@@ -59,7 +59,7 @@ namespace ProbeVisualization
 
     void DrawOffsetLines(GraphicsContext& context, const Math::Camera& camera, const ProbeLighting::Probes& probes);
 
-    void DrawContribution(GraphicsContext& context, const Math::Camera& camera, const IrradianceProbeGrid& grid, StructuredBuffer& contribution,
+    void DrawContribution(GraphicsContext& context, const Math::Camera& camera, const ProbeVolumeList& volumes, StructuredBuffer& contribution,
         std::optional<uint32_t> hoveredCorner);
 
     void AnnotateContribution(const Math::Camera& camera, const ProbeContribution::Surface& contribution,

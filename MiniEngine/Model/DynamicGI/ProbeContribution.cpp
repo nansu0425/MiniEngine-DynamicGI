@@ -16,7 +16,7 @@ using namespace Graphics;
 
 namespace
 {
-    static_assert(sizeof(ProbeContribution::Surface) == 628, "ProbeContribution.hlsli의 SurfaceProbeContribution과 크기가 다르다");
+    static_assert(sizeof(ProbeContribution::Surface) == 632, "ProbeContribution.hlsli의 SurfaceProbeContribution과 크기가 다르다");
 
     enum RootParameter { kConstants, kScene, kInputs = kScene + RaytracingScene::kNumRootParameters, kOutputs, kNumRootParameters };
 
@@ -32,9 +32,9 @@ namespace
         DirectX::XMUINT2 pixel;
         uint32_t capturesSurface;
         uint32_t distanceTexelsPerSide;
-        ProbeWeighting::Constants weighting;
-        IrradianceProbeGrid grid;
+        ProbeVolumeList volumes;
     };
+    static_assert(offsetof(Constants, volumes) == 16, "ProbeContributionCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     struct PendingReadback
     {
@@ -92,7 +92,7 @@ uint32_t ProbeContribution::CaptureSurface(DirectX::XMUINT2 scenePixel)
     return ++s_LastCaptureId;
 }
 
-void ProbeContribution::Measure(const ProbeWeighting::Settings& weighting, const RaytracingScene& scene)
+void ProbeContribution::Measure(const ProbeVolumeList& volumes, const RaytracingScene& scene)
 {
     CollectFinishedReadback();
 
@@ -114,8 +114,7 @@ void ProbeContribution::Measure(const ProbeWeighting::Settings& weighting, const
             .pixel = s_PixelToCapture.value_or(DirectX::XMUINT2(0, 0)),
             .capturesSurface = s_PixelToCapture ? 1u : 0u,
             .distanceTexelsPerSide = probes.distanceTexelsPerSide,
-            .weighting = ProbeWeighting::DescribeConstants(weighting),
-            .grid = probes.grid,
+            .volumes = volumes,
         };
         context.SetRootSignature(s_RootSignature);
         context.SetPipelineState(s_PSO);

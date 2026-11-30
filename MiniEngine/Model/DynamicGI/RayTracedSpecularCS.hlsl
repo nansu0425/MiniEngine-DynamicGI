@@ -1,5 +1,6 @@
 #include "Model/Renderer/GBufferTextures.hlsli"
 #include "Model/DynamicGI/HitReflection.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 #include "Model/Raytracing/HitSurface.hlsli"
 #include "Model/Raytracing/RayHitDistance.hlsli"
 #include "Model/Raytracing/SurfaceRay.hlsli"
@@ -15,8 +16,7 @@ cbuffer Constants : register(b0)
     uint Height;
     uint Seed;
     uint DistanceTexelsPerSide;
-    ProbeWeighting Weighting;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
     SpecularRoughnessThresholds RoughnessThresholds;
 };
 
@@ -36,7 +36,15 @@ struct SpecularRaySample
     float hitDistance;
 };
 
-SpecularRaySample TraceSpecularRay(RayDesc ray, ProbeIrradianceLookup probes)
+ProbeIrradianceLookup GetProbeIrradianceLookupOfPoint(float3 position)
+{
+    const ProbeVolumeConstants volumeOfPoint = GetVolumeOfPoint(Volumes, position);
+    const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
+    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(volumeOfPoint.grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
+    return MakeProbeIrradianceLookup(volumeOfPoint.weighting, volume, LinearClamp);
+}
+
+SpecularRaySample TraceSpecularRay(RayDesc ray)
 {
     SpecularRaySample sample;
     RayHit rayHit;
@@ -49,6 +57,7 @@ SpecularRaySample TraceSpecularRay(RayDesc ray, ProbeIrradianceLookup probes)
 
     const HitSurface surface = GetHitSurface(rayHit, kSharpestTextureLod);
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -ray.Direction);
+    const ProbeIrradianceLookup probes = GetProbeIrradianceLookupOfPoint(surface.position);
     sample.radiance = surface.emissive + GetHitReflectedRadiance(surface, brdf, Lights, ShadowMap, ShadowMapSampler, probes);
     sample.hitDistance = rayHit.t;
     return sample;
@@ -60,7 +69,7 @@ struct SpecularRay
     SpecularRaySample sample;
 };
 
-SpecularRay SampleSpecularRay(GltfBrdfInput brdf, RasterSurface surface, ProbeIrradianceLookup probes, inout Random random)
+SpecularRay SampleSpecularRay(GltfBrdfInput brdf, RasterSurface surface, inout Random random)
 {
     SpecularRay specularRay;
     specularRay.reflection = SampleGltfSpecularLobe(brdf, random.rand2());
@@ -68,7 +77,7 @@ SpecularRay SampleSpecularRay(GltfBrdfInput brdf, RasterSurface surface, ProbeIr
     specularRay.sample.hitDistance = 0.0;
     RayDesc ray;
     if (specularRay.reflection.pdf > 0.0 && DescribeSurfaceRay(surface.position, surface.geometryNormal, specularRay.reflection.direction, ray))
-        specularRay.sample = TraceSpecularRay(ray, probes);
+        specularRay.sample = TraceSpecularRay(ray);
     return specularRay;
 }
 
@@ -88,12 +97,8 @@ void main(uint2 DTid : SV_DispatchThreadID)
 
     const float3 view = normalize(ViewerPos - surface.position);
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, view);
-    const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
-    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(Grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
-    const ProbeIrradianceLookup probes = MakeProbeIrradianceLookup(Weighting, volume, LinearClamp);
-
     Random random = MakeRandom(Seed, DTid, 0);
-    const SpecularRay specularRay = SampleSpecularRay(brdf, surface, probes, random);
+    const SpecularRay specularRay = SampleSpecularRay(brdf, surface, random);
     const bool hasRaySample = specularRay.reflection.pdf > 0.0 && all(isfinite(specularRay.sample.radiance));
     SpecularRaySamples[DTid] = hasRaySample ? float4(specularRay.sample.radiance, specularRay.sample.hitDistance) : 0.0;
     SpecularRayDirections[DTid] = hasRaySample ? float4(specularRay.reflection.direction, specularRay.reflection.pdf) : 0.0;

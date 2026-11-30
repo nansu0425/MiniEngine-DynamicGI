@@ -7,7 +7,6 @@
 cbuffer Constants : register(b0)
 {
     uint DistanceTexelsPerSide;
-    ProbeWeighting Weighting;
     SharedProbeEmissiveSampling EmissiveSampling;
     GILights Lights;
     SharedProbeRays Rays;
@@ -33,7 +32,15 @@ struct ProbeRaySample
     bool hitsBackFace;
 };
 
-ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, ProbePositions positions, float3 origin, float3 direction)
+ProbeIrradianceLookup GetProbeIrradianceLookupOfPoint(float3 position)
+{
+    const ProbeVolumeConstants volumeOfPoint = GetVolumeOfPoint(Volumes, position);
+    const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
+    const ProbeVolume volume = MakeProbeVolume(MakeProbePositions(volumeOfPoint.grid, ProbesOffset), ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
+    return MakeProbeIrradianceLookup(volumeOfPoint.weighting, volume, LinearClamp);
+}
+
+ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, float3 origin, float3 direction)
 {
     ProbeRaySample sample;
     sample.hitsBackFace = false;
@@ -52,9 +59,7 @@ ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, ProbePositi
 
     const HitSurface surface = GetHitSurface(rayHit, kSharpestTextureLod);
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -direction);
-    const ProbeDistanceAtlas distanceAtlas = MakeProbeDistanceAtlas(ProbesDistance, DistanceTexelsPerSide);
-    const ProbeVolume volume = MakeProbeVolume(positions, ProbesIrradiance, distanceAtlas, ProbesBackFaceRatio);
-    const ProbeIrradianceLookup probes = MakeProbeIrradianceLookup(Weighting, volume, LinearClamp);
+    const ProbeIrradianceLookup probes = GetProbeIrradianceLookupOfPoint(surface.position);
     const float3 reflectedRadiance = GetHitReflectedRadiance(surface, brdf, Lights, ShadowMap, ShadowMapSampler, probes);
 
     const float3 emissiveRadiance = HasEmissiveSamples(emissiveSampling) ? 0.0 : surface.emissive;
@@ -116,7 +121,7 @@ void main(uint2 DTid : SV_DispatchThreadID)
     const ProbePositions positions = MakeProbePositions(volume.grid, ProbesOffset);
     const float3 origin = GetProbePosition(positions, GetProbeCoordinate(volume.grid, probe));
     const float3 direction = GetProbeRayDirection(rays, probe, ray);
-    const ProbeRaySample sample = TraceProbeRay(GetProbeEmissiveSamplingOfVolume(EmissiveSampling, volume), positions, origin, direction);
+    const ProbeRaySample sample = TraceProbeRay(GetProbeEmissiveSamplingOfVolume(EmissiveSampling, volume), origin, direction);
     WeightedRayDirections[DTid] = float4(direction, GetProbeRayWeight(rays, probe, direction));
     RaySamples[DTid] = float4(sample.radiance, sample.hitDistance);
     RayBackFaces[DTid] = sample.hitsBackFace ? 1.0 : 0.0;

@@ -232,6 +232,11 @@ namespace
         return ray.weight > 0.0f ? 1.0f / ray.weight - 1.0f : 0.0f;
     }
 
+    bool CanRendererInterpolateProbes(const ProbeVolumeList& volumes)
+    {
+        return volumes.volumeCount == 1 && ProbeWeighting::InterpolatesTrilinearly(volumes.volumes[0].weighting);
+    }
+
     bool IsInspectingPixel(void)
     {
         return FindProbeVolume() != nullptr && s_Settings.inspectPixel && s_InspectedPixel;
@@ -1235,9 +1240,10 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
                 ProbeLighting::Update(context, *volume, inputs);
                 s_ProbeStepRequested = false;
             }
-            if (!ProbeWeighting::InterpolatesTrilinearly(volume->settings.weighting))
+            const ProbeVolumeList volumes = ProbeLighting::DescribeVolumes(*volume);
+            if (!CanRendererInterpolateProbes(volumes))
             {
-                ProbeLighting::EstimateScreenIrradiance(context, volume->settings.weighting, inputs, width, height);
+                ProbeLighting::EstimateScreenIrradiance(context, volumes, inputs, width, height);
                 screenIndirectIrradiance = &ProbeLighting::GetScreenIrradiance();
                 context.TransitionResource(*screenIndirectIrradiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             }
@@ -1246,7 +1252,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             const RayTracedSpecular::Settings& specular = RayTracedSpecular::GetSettings();
             if (specular.enabled)
             {
-                RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
+                RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volumes, inputs, width, height);
                 RayTracedSpecular::Resolve(context, specular, inputs, width, height);
                 RayTracedSpecular::Accumulate(context, specular, inputs, width, height);
                 RayTracedSpecular::Filter(context, specular, inputs, width, height);
@@ -1322,7 +1328,8 @@ void DynamicGI::DrawOverlay(GraphicsContext& context, const Math::Camera& camera
 
     const ProbeContribution::Surface* contribution = GetInspectedContribution();
     if (contribution != nullptr && contribution->hasSurface != 0)
-        ProbeVisualization::DrawContribution(context, camera, ProbeLighting::GetProbes().grid, ProbeContribution::GetSurfaceBuffer(), s_HoveredCorner);
+        ProbeVisualization::DrawContribution(context, camera, ProbeLighting::DescribeVolumes(*FindProbeVolume()), ProbeContribution::GetSurfaceBuffer(),
+            s_HoveredCorner);
     s_HoveredCorner.reset();
     s_HoveredRay.reset();
 }
@@ -1331,7 +1338,7 @@ void DynamicGI::MeasureProbes(const RaytracingScene& scene)
 {
     ScopedTimer _prof(kMeasureScope);
     if (IsInspectingPixel() && GetProbeCount(ProbeLighting::GetProbes().grid) != 0)
-        ProbeContribution::Measure(FindProbeVolume()->settings.weighting, scene);
+        ProbeContribution::Measure(ProbeLighting::DescribeVolumes(*FindProbeVolume()), scene);
     ReplyToMeasuredPixelSelections();
     ProbeReadback::Update(FindProbeOfWatchedRays());
     StepUntilSpike();

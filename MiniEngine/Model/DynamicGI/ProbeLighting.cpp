@@ -122,13 +122,12 @@ namespace
     __declspec(align(16)) struct TraceConstants
     {
         uint32_t distanceTexelsPerSide;
-        ProbeWeighting::Constants weighting;
         SharedProbeEmissiveSampling emissiveSampling;
         GILights lights;
         SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
-    static_assert(offsetof(TraceConstants, volumes) == 672, "ProbeTraceCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
+    static_assert(offsetof(TraceConstants, volumes) == 624, "ProbeTraceCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct EmissiveTraceConstants
     {
@@ -195,9 +194,9 @@ namespace
         uint32_t width;
         uint32_t height;
         uint32_t distanceTexelsPerSide;
-        ProbeWeighting::Constants weighting;
-        IrradianceProbeGrid grid;
+        ProbeVolumeList volumes;
     };
+    static_assert(offsetof(ScreenConstants, volumes) == 16, "ProbeScreenIrradianceCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     constexpr uint32_t kMaxProbesPerAxis = 64;
     constexpr float kProbeCountTolerance = 0.001f;
@@ -389,22 +388,31 @@ namespace
         s_EmissiveSamples.Create(L"Probe Emissive Samples", width, volumes.probeCount, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
     }
 
-    ProbeVolumeConstants DescribeProbeVolume(const IrradianceProbeGrid& grid, const ProbeLighting::Settings& settings)
+    XMFLOAT3 ToPackedFloat3(const Vector3& vector)
     {
+        XMFLOAT3 stored;
+        XMStoreFloat3(&stored, vector);
+        return stored;
+    }
+
+    ProbeVolumeConstants DescribeProbeVolume(const IrradianceProbeGrid& grid, const ProbeLighting::Volume& volume)
+    {
+        const ProbeLighting::Settings& settings = volume.settings;
         const float settledBlendWeight = 1.0f - settings.hysteresis;
         const float blendWeight = std::max(settledBlendWeight, 1.0f / (s_Progress.updates + 1));
         const bool keepsOldIrradiance = blendWeight == settledBlendWeight && blendWeight < 1.0f;
         return {
             .grid = grid,
+            .boundsMin = ToPackedFloat3(volume.bounds.GetMin()),
             .blendWeight = blendWeight,
+            .boundsMax = ToPackedFloat3(volume.bounds.GetMax()),
             .distanceSharpness = settings.distanceSharpness,
             .backFaceDistanceScale = settings.backFaceDistanceScale,
             .randomRayRotation = settings.randomRayRotation,
             .uniformRaysPerProbe = settings.uniformRaysPerProbe,
             .guidedRaysPerProbe = settings.guidedRaysPerProbe,
             .emissiveSamplesPerProbe = settings.emissiveSamplesPerProbe,
-            .classification = settings.weighting.classification ? 1u : 0u,
-            .maxBackFaceRatio = settings.weighting.maxBackFaceRatio,
+            .weighting = ProbeWeighting::DescribeConstants(settings.weighting),
             .spikeLimit = SpikeLimit::DescribeConstants(settings.spikeLimit, keepsOldIrradiance),
             .relocation = ProbeRelocation::DescribeConstants(settings.relocation, GetShortestProbeSpacing(grid)),
         };
@@ -660,7 +668,7 @@ IrradianceProbeGrid ProbeLighting::DescribeGrid(const Volume& volume)
 ProbeVolumeList ProbeLighting::DescribeVolumes(const Volume& volume)
 {
     ProbeVolumeList volumes = { .volumeCount = 1, .probeCount = GetProbeCount(s_Grid) };
-    volumes.volumes[0] = DescribeProbeVolume(s_Grid, volume.settings);
+    volumes.volumes[0] = DescribeProbeVolume(s_Grid, volume);
     return volumes;
 }
 
@@ -766,7 +774,6 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
 
         const TraceConstants constants = {
             .distanceTexelsPerSide = s_DistanceTexelsPerSide,
-            .weighting = ProbeWeighting::DescribeConstants(settings.weighting),
             .emissiveSampling = emissiveSampling,
             .lights = DescribeGILights(inputs),
             .rays = rays,
@@ -885,7 +892,7 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
     ++s_Progress.updates;
 }
 
-void ProbeLighting::EstimateScreenIrradiance(ComputeContext& context, const ProbeWeighting::Settings& weighting, const GIFrameInputs& inputs, uint32_t width,
+void ProbeLighting::EstimateScreenIrradiance(ComputeContext& context, const ProbeVolumeList& volumes, const GIFrameInputs& inputs, uint32_t width,
     uint32_t height)
 {
     ScopedTimer _prof(kScreenIrradianceScope, context);
@@ -904,8 +911,7 @@ void ProbeLighting::EstimateScreenIrradiance(ComputeContext& context, const Prob
         .width = width,
         .height = height,
         .distanceTexelsPerSide = s_DistanceTexelsPerSide,
-        .weighting = ProbeWeighting::DescribeConstants(weighting),
-        .grid = s_Grid,
+        .volumes = volumes,
     };
     context.SetRootSignature(s_ScreenRootSignature);
     context.SetPipelineState(s_ScreenPSO);

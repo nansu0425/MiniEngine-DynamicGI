@@ -2,6 +2,7 @@
 #define __PROBE_CONTRIBUTION_RIBBON_HLSLI__
 
 #include "Model/DynamicGI/ProbeContribution.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 static const uint kNoHoveredCorner = 0xffffffff;
 static const uint kNumCellEdges = 12;
@@ -14,11 +15,11 @@ static const uint kNumRibbons = kDistanceLookupRibbon + 1;
 cbuffer Constants : register(b0)
 {
     float4x4 ViewProj;
-    IrradianceProbeGrid Grid;
     float2 ViewportSize;
     float NearClip;
-    float NormalLength;
+    float NormalLengthPerSpacing;
     uint HoveredCorner;
+    ProbeVolumeList Volumes;
 };
 
 struct ProbeContributionRibbonVertex
