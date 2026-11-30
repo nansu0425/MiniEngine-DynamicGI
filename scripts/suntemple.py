@@ -11,7 +11,7 @@ SUN_TEMPLE = fbxscene.FbxScene(
     fbx_names=['SunTemple.fbx'],
     generator='scripts/suntemple.py',
     temporary_folder_prefix='suntemple-',
-    emissive_strength=1000.0,
+    emissive_strength=10.0,
 )
 
 
