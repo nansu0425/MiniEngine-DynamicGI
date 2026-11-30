@@ -178,6 +178,7 @@
     <None Include="DynamicGI\ProbeRayHit.hlsli" />
     <None Include="DynamicGI\ProbePositions.hlsli" />
     <None Include="DynamicGI\ProbeVolume.hlsli" />
+    <None Include="DynamicGI\ProbeVolumeList.hlsli" />
     <None Include="DynamicGI\ProbeLookupSurface.hlsli" />
     <None Include="DynamicGI\ProbeVisibility.hlsli" />
     <None Include="DynamicGI\SameSurface.hlsli" />

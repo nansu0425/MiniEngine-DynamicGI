@@ -1,16 +1,15 @@
 #include "Model/DynamicGI/ProbeRays.hlsli"
 #include "Model/DynamicGI/ProbeEmissiveSamples.hlsli"
 #include "Model/DynamicGI/ProbePositions.hlsli"
-#include "Model/DynamicGI/SpikeLimit.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/ShaderUtility.hlsli"
 
 cbuffer Constants : register(b0)
 {
-    float BlendWeight;
-    SpikeLimit SpikeLimiting;
     ProbeEmissiveSampling EmissiveSampling;
     ProbeRays Rays;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float4> RaySamples : register(t0);
@@ -34,13 +33,13 @@ float3 EstimateIrradianceFromRaySamples(uint probe, float3 texelDirection)
     return weightSum > 0.0 ? weightedRadiance / weightSum : 0.0;
 }
 
-float3 EstimateIrradianceFromEmissiveSamples(uint probe, float3 texelDirection)
+float3 EstimateIrradianceFromEmissiveSamples(IrradianceProbeGrid grid, uint probe, float3 texelDirection)
 {
     if (!HasEmissiveSamples(EmissiveSampling))
         return 0.0;
 
-    const ProbePositions positions = MakeProbePositions(Rays.grid, ProbesOffset);
-    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(Rays.grid, probe));
+    const ProbePositions positions = MakeProbePositions(grid, ProbesOffset);
+    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(grid, probe));
     float3 weightedIrradiance = 0.0;
     for (uint sample = 0; sample < EmissiveSampling.samplesPerProbe; ++sample)
     {
@@ -70,16 +69,17 @@ StoredIrradiance GetStoredIrradiance(uint2 texel)
 void main(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID)
 {
     const uint probe = Gid.x;
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
     const float3 texelDirection = GetProbeTexelDirection(kProbeIrradianceTexelsPerSide, GTid.xy);
-    const float3 irradiance = EstimateIrradianceFromRaySamples(probe, texelDirection) + EstimateIrradianceFromEmissiveSamples(probe, texelDirection);
+    const float3 irradiance = EstimateIrradianceFromRaySamples(probe, texelDirection) + EstimateIrradianceFromEmissiveSamples(volume.grid, probe, texelDirection);
 
     uint2 atlasSize;
     ProbesIrradiance.GetDimensions(atlasSize.x, atlasSize.y);
     const uint2 texel = GetProbeAtlasTexel(atlasSize.x, kProbeIrradianceTexelsPerSide, probe, GTid.xy);
     const StoredIrradiance stored = GetStoredIrradiance(texel);
-    const float3 limitedIrradiance = LimitSpike(SpikeLimiting, MakeLuminanceMoments(stored.irradiance, stored.squaredLuminance), irradiance);
+    const float3 limitedIrradiance = LimitSpike(volume.spikeLimit, MakeLuminanceMoments(stored.irradiance, stored.squaredLuminance), irradiance);
     const float limitedLuminance = RGBToLuminance(limitedIrradiance);
-    const float3 blendedIrradiance = lerp(stored.irradiance, limitedIrradiance, BlendWeight);
-    const float blendedSquaredLuminance = lerp(stored.squaredLuminance, limitedLuminance * limitedLuminance, BlendWeight);
+    const float3 blendedIrradiance = lerp(stored.irradiance, limitedIrradiance, volume.blendWeight);
+    const float blendedSquaredLuminance = lerp(stored.squaredLuminance, limitedLuminance * limitedLuminance, volume.blendWeight);
     ProbesIrradiance[texel] = float4(blendedIrradiance, blendedSquaredLuminance);
 }

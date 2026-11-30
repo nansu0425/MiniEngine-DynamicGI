@@ -1,11 +1,12 @@
 #include "Model/DynamicGI/ProbeEmissiveSamples.hlsli"
 #include "Model/DynamicGI/ProbePositions.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 #include "Model/Raytracing/HitSurface.hlsli"
 
 cbuffer Constants : register(b0)
 {
     ProbeEmissiveSampling EmissiveSampling;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float4> ProbesOffset : register(t0);
@@ -38,11 +39,12 @@ void main(uint2 DTid : SV_DispatchThreadID)
 {
     const uint sample = DTid.x;
     const uint probe = DTid.y;
-    if (sample >= EmissiveSampling.samplesPerProbe || probe >= GetProbeCount(Grid))
+    if (sample >= EmissiveSampling.samplesPerProbe || probe >= Volumes.probeCount)
         return;
 
-    const ProbePositions positions = MakeProbePositions(Grid, ProbesOffset);
-    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(Grid, probe));
+    const IrradianceProbeGrid grid = GetVolumeOfProbe(Volumes, probe).grid;
+    const ProbePositions positions = MakeProbePositions(grid, ProbesOffset);
+    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(grid, probe));
     const EmissivePoint emissivePoint = SampleProbeEmissivePoint(EmissiveSampling, EmissiveTriangles, probe, sample);
     EmissiveSamples[DTid] = TraceEmissiveSample(origin, emissivePoint);
 }

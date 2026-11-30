@@ -5,7 +5,6 @@
 
 struct ProbeRays
 {
-    IrradianceProbeGrid grid;
     float4x4 rotation;
     uint uniformRaysPerProbe;
     uint guidedRaysPerProbe;

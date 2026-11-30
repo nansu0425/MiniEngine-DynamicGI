@@ -1,9 +1,9 @@
-#include "Model/DynamicGI/ProbeRays.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
-    float BlendWeight;
     ProbeRays Rays;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float> RayBackFaces : register(t0);
@@ -13,7 +13,7 @@ RWTexture2D<float> ProbesBackFaceRatio : register(u0);
 void main(uint3 DTid : SV_DispatchThreadID)
 {
     const uint probe = DTid.x;
-    if (probe >= GetProbeCount(Rays.grid))
+    if (probe >= Volumes.probeCount)
         return;
 
     float backFaces = 0.0;
@@ -22,5 +22,5 @@ void main(uint3 DTid : SV_DispatchThreadID)
     const float ratio = backFaces / Rays.uniformRaysPerProbe;
 
     const uint2 texel = uint2(probe, 0);
-    ProbesBackFaceRatio[texel] = lerp(ProbesBackFaceRatio[texel], ratio, BlendWeight);
+    ProbesBackFaceRatio[texel] = lerp(ProbesBackFaceRatio[texel], ratio, GetVolumeOfProbe(Volumes, probe).blendWeight);
 }

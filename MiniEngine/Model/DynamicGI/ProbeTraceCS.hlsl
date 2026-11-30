@@ -2,6 +2,7 @@
 #include "Model/DynamicGI/ProbeGuide.hlsli"
 #include "Model/DynamicGI/HitReflection.hlsli"
 #include "Model/DynamicGI/ProbeEmissiveSamples.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
@@ -10,6 +11,7 @@ cbuffer Constants : register(b0)
     ProbeEmissiveSampling EmissiveSampling;
     GILights Lights;
     ProbeRays Rays;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float> ShadowMap : register(t0);
@@ -61,11 +63,11 @@ ProbeRaySample TraceProbeRay(ProbePositions positions, float3 origin, float3 dir
     return sample;
 }
 
-float3 GetProbeRayDirection(uint probe, uint ray)
+float3 GetProbeRayDirection(ProbeRays rays, uint probe, uint ray)
 {
-    if (ray < Rays.uniformRaysPerProbe)
-        return GetUniformProbeRayDirection(Rays, ray);
-    return SampleProbeGuideDirection(ProbesGuide, Rays, probe, ray - Rays.uniformRaysPerProbe);
+    if (ray < rays.uniformRaysPerProbe)
+        return GetUniformProbeRayDirection(rays, ray);
+    return SampleProbeGuideDirection(ProbesGuide, rays, probe, ray - rays.uniformRaysPerProbe);
 }
 
 float GetProbeRayWeight(uint probe, float3 direction)
@@ -88,12 +90,13 @@ void main(uint2 DTid : SV_DispatchThreadID)
 {
     const uint ray = DTid.x;
     const uint probe = DTid.y;
-    if (ray >= GetProbeRayCount(Rays) || probe >= GetProbeCount(Rays.grid))
+    if (ray >= GetProbeRayCount(Rays) || probe >= Volumes.probeCount)
         return;
 
-    const ProbePositions positions = MakeProbePositions(Rays.grid, ProbesOffset);
-    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(Rays.grid, probe));
-    const float3 direction = GetProbeRayDirection(probe, ray);
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
+    const ProbePositions positions = MakeProbePositions(volume.grid, ProbesOffset);
+    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(volume.grid, probe));
+    const float3 direction = GetProbeRayDirection(GetProbeRaysOfVolume(Rays, volume), probe, ray);
     const ProbeRaySample sample = TraceProbeRay(positions, origin, direction);
     WeightedRayDirections[DTid] = float4(direction, GetProbeRayWeight(probe, direction));
     RaySamples[DTid] = float4(sample.radiance, sample.hitDistance);

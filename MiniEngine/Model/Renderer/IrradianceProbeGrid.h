@@ -9,7 +9,9 @@ __declspec(align(16)) struct IrradianceProbeGrid
     Math::Vector3 origin;
     Math::Vector3 spacing;
     uint32_t counts[3];
+    uint32_t firstProbe;
 };
+static_assert(sizeof(IrradianceProbeGrid) == 48, "IrradianceProbes.hlsli의 IrradianceProbeGrid와 크기가 다르다");
 
 inline float GetShortestProbeSpacing(const IrradianceProbeGrid& grid)
 {
@@ -23,12 +25,13 @@ inline uint32_t GetProbeCount(const IrradianceProbeGrid& grid)
 
 inline DirectX::XMUINT3 GetProbeCoordinate(const IrradianceProbeGrid& grid, uint32_t probe)
 {
-    return DirectX::XMUINT3(probe % grid.counts[0], (probe / grid.counts[0]) % grid.counts[1], probe / (grid.counts[0] * grid.counts[1]));
+    const uint32_t probeInGrid = probe - grid.firstProbe;
+    return DirectX::XMUINT3(probeInGrid % grid.counts[0], (probeInGrid / grid.counts[0]) % grid.counts[1], probeInGrid / (grid.counts[0] * grid.counts[1]));
 }
 
 inline uint32_t GetProbeIndex(const IrradianceProbeGrid& grid, const DirectX::XMUINT3& coordinate)
 {
-    return coordinate.x + (coordinate.y + coordinate.z * grid.counts[1]) * grid.counts[0];
+    return grid.firstProbe + coordinate.x + (coordinate.y + coordinate.z * grid.counts[1]) * grid.counts[0];
 }
 
 inline Math::Vector3 GetProbeGridPosition(const IrradianceProbeGrid& grid, uint32_t probe)

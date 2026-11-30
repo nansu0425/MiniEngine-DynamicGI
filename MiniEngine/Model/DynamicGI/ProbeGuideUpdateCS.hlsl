@@ -1,9 +1,10 @@
 #include "Model/DynamicGI/ProbeGuide.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
-    float BlendWeight;
     ProbeRays Rays;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float4> RaySamples : register(t0);
@@ -14,8 +15,10 @@ RWTexture2D<float2> ProbesGuide : register(u0);
 void main(uint3 DTid : SV_DispatchThreadID)
 {
     const uint probe = DTid.x;
-    if (probe >= GetProbeCount(Rays.grid))
+    if (probe >= Volumes.probeCount)
         return;
+
+    const float blendWeight = GetVolumeOfProbe(Volumes, probe).blendWeight;
 
     float flux[kProbeGuideTexelCount];
     uint texel;
@@ -31,7 +34,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
     float cumulativeFlux = 0.0;
     for (texel = 0; texel < kProbeGuideTexelCount; ++texel)
     {
-        const float blendedFlux = lerp(ProbesGuide[uint2(texel, probe)].x, flux[texel], BlendWeight);
+        const float blendedFlux = lerp(ProbesGuide[uint2(texel, probe)].x, flux[texel], blendWeight);
         cumulativeFlux += blendedFlux;
         ProbesGuide[uint2(texel, probe)] = float2(blendedFlux, cumulativeFlux);
     }

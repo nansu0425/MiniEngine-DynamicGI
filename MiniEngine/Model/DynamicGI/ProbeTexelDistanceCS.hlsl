@@ -1,10 +1,11 @@
 #include "Model/DynamicGI/ProbeRayHit.hlsli"
 #include "Model/DynamicGI/ProbePositions.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
     uint DistanceTexelsPerSide;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float4> ProbesOffset : register(t0);
@@ -18,9 +19,10 @@ void main(uint3 DTid : SV_DispatchThreadID)
         return;
 
     const uint probe = DTid.z;
+    const IrradianceProbeGrid grid = GetVolumeOfProbe(Volumes, probe).grid;
     RayHit rayHit;
     float distance;
-    TraceProbeRayHit(Grid, GetProbePosition(MakeProbePositions(Grid, ProbesOffset), GetProbeCoordinate(Grid, probe)), GetProbeTexelDirection(DistanceTexelsPerSide, probeTexel), rayHit,
+    TraceProbeRayHit(grid, GetProbePosition(MakeProbePositions(grid, ProbesOffset), GetProbeCoordinate(grid, probe)), GetProbeTexelDirection(DistanceTexelsPerSide, probeTexel), rayHit,
         distance);
     uint2 atlasSize;
     ProbesTexelDistance.GetDimensions(atlasSize.x, atlasSize.y);

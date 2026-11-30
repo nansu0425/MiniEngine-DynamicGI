@@ -9,6 +9,7 @@ cbuffer Constants : register(b0)
     float MaxPushScale;
     float MinPushScale;
     float MinFrontFaceDistance;
+    IrradianceProbeGrid Grid;
     ProbeRays Rays;
 };
 
@@ -37,7 +38,7 @@ NearbyFaces FindNearbyFaces(float3 origin)
         const float3 direction = GetUniformProbeRayDirection(Rays, ray);
         RayHit rayHit;
         float distance;
-        if (!TraceProbeRayHit(Rays.grid, origin, direction, rayHit, distance))
+        if (!TraceProbeRayHit(Grid, origin, direction, rayHit, distance))
             continue;
         if (HitsSingleSidedBackFace(rayHit))
         {
@@ -80,7 +81,7 @@ float4 KeepAwayFromClosestFrontFace(float3 position, float3 offset, NearbyFaces 
     const float3 away = -faces.closestFrontFaceDirection;
     RayHit rayHit;
     float freeDistance;
-    TraceProbeRayHit(Rays.grid, position, away, rayHit, freeDistance);
+    TraceProbeRayHit(Grid, position, away, rayHit, freeDistance);
     const float pushDistance = min(MinFrontFaceDistance - faces.closestFrontFaceDistance, (freeDistance - faces.closestFrontFaceDistance) * 0.5);
     const float3 pushed = offset + away * pushDistance;
     if (pushDistance > 0.0 && IsWithinMaxOffset(pushed))
@@ -103,9 +104,9 @@ float4 RelocateProbe(float3 gridPosition, float3 offset)
 void main(uint3 DTid : SV_DispatchThreadID)
 {
     const uint probe = DTid.x;
-    if (probe >= GetProbeCount(Rays.grid))
+    if (probe >= GetProbeCount(Grid))
         return;
 
     const uint2 texel = uint2(probe, 0);
-    ProbesOffset[texel] = RelocateProbe(GetProbeGridPosition(Rays.grid, GetProbeCoordinate(Rays.grid, probe)), ProbesOffset[texel].xyz);
+    ProbesOffset[texel] = RelocateProbe(GetProbeGridPosition(Grid, GetProbeCoordinate(Grid, probe)), ProbesOffset[texel].xyz);
 }

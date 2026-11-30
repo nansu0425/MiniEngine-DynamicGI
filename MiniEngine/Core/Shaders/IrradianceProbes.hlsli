@@ -9,6 +9,7 @@ struct IrradianceProbeGrid
     float3 origin;
     float3 spacing;
     uint3 counts;
+    uint firstProbe;
 };
 
 float2 EncodeOctahedral(float3 direction)
@@ -36,12 +37,13 @@ uint GetProbeCount(IrradianceProbeGrid grid)
 
 uint3 GetProbeCoordinate(IrradianceProbeGrid grid, uint probe)
 {
-    return uint3(probe % grid.counts.x, (probe / grid.counts.x) % grid.counts.y, probe / (grid.counts.x * grid.counts.y));
+    const uint probeInGrid = probe - grid.firstProbe;
+    return uint3(probeInGrid % grid.counts.x, (probeInGrid / grid.counts.x) % grid.counts.y, probeInGrid / (grid.counts.x * grid.counts.y));
 }
 
 uint GetProbeIndex(IrradianceProbeGrid grid, uint3 coordinate)
 {
-    return coordinate.x + (coordinate.y + coordinate.z * grid.counts.y) * grid.counts.x;
+    return grid.firstProbe + coordinate.x + (coordinate.y + coordinate.z * grid.counts.y) * grid.counts.x;
 }
 
 float3 GetProbeGridPosition(IrradianceProbeGrid grid, uint3 coordinate)
