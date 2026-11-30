@@ -1,6 +1,7 @@
 #include "Model/DynamicGI/ProbeRayHit.hlsli"
 #include "Model/DynamicGI/ProbeClassification.hlsli"
 #include "Model/DynamicGI/ProbeRelocation.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
@@ -10,7 +11,8 @@ cbuffer Constants : register(b0)
     float MinPushScale;
     float MinFrontFaceDistance;
     IrradianceProbeGrid Grid;
-    ProbeRays Rays;
+    SharedProbeRays Rays;
+    ProbeVolumeList Volumes;
 };
 
 RWTexture2D<float4> ProbesOffset : register(u0);
@@ -25,7 +27,7 @@ struct NearbyFaces
     float3 closestFrontFaceDirection;
 };
 
-NearbyFaces FindNearbyFaces(float3 origin)
+NearbyFaces FindNearbyFaces(ProbeRays rays, float3 origin)
 {
     uint backFaceCount = 0;
     float closestBackFaceDistance = 1e30;
@@ -33,9 +35,9 @@ NearbyFaces FindNearbyFaces(float3 origin)
     faces.closestBackFace = 0.0;
     faces.closestFrontFaceDistance = 1e30;
     faces.closestFrontFaceDirection = 0.0;
-    for (uint ray = 0; ray < Rays.uniformRaysPerProbe; ++ray)
+    for (uint ray = 0; ray < rays.uniformRaysPerProbe; ++ray)
     {
-        const float3 direction = GetUniformProbeRayDirection(Rays, ray);
+        const float3 direction = GetUniformProbeRayDirection(rays, ray);
         RayHit rayHit;
         float distance;
         if (!TraceProbeRayHit(Grid, origin, direction, rayHit, distance))
@@ -55,7 +57,7 @@ NearbyFaces FindNearbyFaces(float3 origin)
             faces.closestFrontFaceDirection = direction;
         }
     }
-    faces.backFaceRatio = (float)backFaceCount / Rays.uniformRaysPerProbe;
+    faces.backFaceRatio = (float)backFaceCount / rays.uniformRaysPerProbe;
     return faces;
 }
 
@@ -89,10 +91,10 @@ float4 KeepAwayFromClosestFrontFace(float3 position, float3 offset, NearbyFaces 
     return float4(offset, kProbeRelocationBlocked);
 }
 
-float4 RelocateProbe(float3 gridPosition, float3 offset)
+float4 RelocateProbe(ProbeRays rays, float3 gridPosition, float3 offset)
 {
     const float3 position = gridPosition + offset;
-    const NearbyFaces faces = FindNearbyFaces(position);
+    const NearbyFaces faces = FindNearbyFaces(rays, position);
     if (IsProbeInsideGeometry(MaxBackFaceRatio, faces.backFaceRatio))
         return PushThroughClosestBackFace(offset, faces.closestBackFace);
     if (faces.closestFrontFaceDistance < MinFrontFaceDistance)
@@ -108,5 +110,6 @@ void main(uint3 DTid : SV_DispatchThreadID)
         return;
 
     const uint2 texel = uint2(probe, 0);
-    ProbesOffset[texel] = RelocateProbe(GetProbeGridPosition(Grid, GetProbeCoordinate(Grid, probe)), ProbesOffset[texel].xyz);
+    const ProbeRays rays = CombineProbeRays(Rays, GetVolumeOfProbe(Volumes, probe));
+    ProbesOffset[texel] = RelocateProbe(rays, GetProbeGridPosition(Grid, GetProbeCoordinate(Grid, probe)), ProbesOffset[texel].xyz);
 }

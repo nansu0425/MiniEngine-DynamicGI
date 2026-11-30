@@ -128,19 +128,20 @@ namespace
         if (s_Rays && AreRaysOfLastUpdate(*s_Rays, *probe))
             return;
 
-        const size_t rowSize = Math::AlignUp(probes.raysPerProbe * sizeof(DirectX::XMFLOAT4), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+        const size_t rowSize = Math::AlignUp(probes.raySamples.GetWidth() * sizeof(DirectX::XMFLOAT4), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
         if (s_RayReadback.GetBufferSize() != 2 * rowSize)
             s_RayReadback.Create(L"Probe Ray Readback", (uint32_t)(2 * rowSize), 1);
 
         const ProbeLighting::Progress progress = ProbeLighting::GetProgress();
+        const ProbeLighting::RayCounts rayCounts = ProbeLighting::GetRayCountsOfProbe(*probe);
         ComputeContext& context = ComputeContext::Begin(L"Probe Ray Readback");
         CopyRowOfProbe(context, probes.weightedRayDirections, *probe, 0);
         CopyRowOfProbe(context, probes.raySamples, *probe, rowSize);
-        s_PendingRays = PendingRays{ context.Finish(), rowSize, probes.raysPerProbe, {
+        s_PendingRays = PendingRays{ context.Finish(), rowSize, ProbeLighting::GetRaysPerProbe(rayCounts), {
             .probe = *probe,
             .updates = progress.updates,
             .resets = progress.resets,
-            .uniformRaysPerProbe = probes.uniformRaysPerProbe,
+            .uniformRaysPerProbe = rayCounts.uniformRaysPerProbe,
         } };
     }
 

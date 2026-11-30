@@ -28,6 +28,7 @@
 #include <format>
 #include <optional>
 #include <random>
+#include <span>
 
 using namespace Math;
 using namespace Graphics;
@@ -99,25 +100,19 @@ namespace
     ColorBuffer s_ScreenIrradiance;
 
     IrradianceProbeGrid s_Grid = {};
-    uint32_t s_UniformRaysPerProbe = 0;
-    uint32_t s_GuidedRaysPerProbe = 0;
     uint32_t s_DistanceTexelsPerSide = 0;
-    uint32_t s_EmissiveSamplesPerProbe = 0;
     bool s_ResetRequested = true;
     ProbeLighting::Progress s_Progress = {};
     std::mt19937 s_Random;
 
-    __declspec(align(16)) struct ProbeRays
+    __declspec(align(16)) struct SharedProbeRays
     {
         Matrix4 rotation;
-        uint32_t uniformRaysPerProbe;
-        uint32_t guidedRaysPerProbe;
         uint32_t update;
     };
 
-    __declspec(align(16)) struct ProbeEmissiveSampling
+    __declspec(align(16)) struct SharedProbeEmissiveSampling
     {
-        uint32_t samplesPerProbe;
         uint32_t emissiveTriangleCount;
         uint32_t update;
     };
@@ -129,12 +124,17 @@ namespace
         float distanceSharpness;
         float backFaceDistanceScale;
         uint32_t randomRayRotation;
+        uint32_t uniformRaysPerProbe;
+        uint32_t guidedRaysPerProbe;
+        uint32_t emissiveSamplesPerProbe;
         SpikeLimit::Constants spikeLimit;
     };
-    static_assert(sizeof(ProbeVolumeConstants) == 80, "ProbeVolumeList.hlsli의 ProbeVolumeConstants가 cbuffer 배열에서 차지하는 간격과 다르다");
+    static_assert(sizeof(ProbeVolumeConstants) == 96, "ProbeVolumeList.hlsli의 ProbeVolumeConstants가 cbuffer 배열에서 차지하는 간격과 다르다");
     static_assert(offsetof(ProbeVolumeConstants, blendWeight) == 48, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 blendWeight의 위치가 다르다");
     static_assert(offsetof(ProbeVolumeConstants, randomRayRotation) == 60, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 randomRayRotation의 위치가 다르다");
-    static_assert(offsetof(ProbeVolumeConstants, spikeLimit) == 64, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 spikeLimit의 위치가 다르다");
+    static_assert(offsetof(ProbeVolumeConstants, uniformRaysPerProbe) == 64, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 uniformRaysPerProbe의 위치가 다르다");
+    static_assert(offsetof(ProbeVolumeConstants, emissiveSamplesPerProbe) == 72, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 emissiveSamplesPerProbe의 위치가 다르다");
+    static_assert(offsetof(ProbeVolumeConstants, spikeLimit) == 80, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 spikeLimit의 위치가 다르다");
 
     constexpr uint32_t kMaxProbeVolumes = 8;
 
@@ -146,35 +146,37 @@ namespace
     };
     static_assert(offsetof(ProbeVolumeList, volumes) == 16, "ProbeVolumeList.hlsli의 ProbeVolumeList와 volumes의 위치가 다르다");
 
+    ProbeVolumeList s_Volumes = {};
+
     __declspec(align(16)) struct TraceConstants
     {
         uint32_t distanceTexelsPerSide;
         ProbeWeighting::Constants weighting;
-        ProbeEmissiveSampling emissiveSampling;
+        SharedProbeEmissiveSampling emissiveSampling;
         GILights lights;
-        ProbeRays rays;
+        SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
     static_assert(offsetof(TraceConstants, volumes) == 672, "ProbeTraceCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct EmissiveTraceConstants
     {
-        ProbeEmissiveSampling emissiveSampling;
+        SharedProbeEmissiveSampling emissiveSampling;
         ProbeVolumeList volumes;
     };
     static_assert(offsetof(EmissiveTraceConstants, volumes) == 16, "ProbeEmissiveTraceCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct IrradianceUpdateConstants
     {
-        ProbeEmissiveSampling emissiveSampling;
-        ProbeRays rays;
+        SharedProbeEmissiveSampling emissiveSampling;
+        SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
     static_assert(offsetof(IrradianceUpdateConstants, volumes) == 96, "ProbeIrradianceUpdateCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct BlendUpdateConstants
     {
-        ProbeRays rays;
+        SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
     static_assert(offsetof(BlendUpdateConstants, volumes) == 80, "ProbeGuideUpdateCS.hlsl와 ProbeBackFaceUpdateCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
@@ -182,7 +184,7 @@ namespace
     __declspec(align(16)) struct DistanceUpdateConstants
     {
         uint32_t distanceTexelsPerSide;
-        ProbeRays rays;
+        SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
     static_assert(offsetof(DistanceUpdateConstants, volumes) == 96, "ProbeDistanceUpdateCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
@@ -205,8 +207,10 @@ namespace
         float minPushScale;
         float minFrontFaceDistance;
         IrradianceProbeGrid grid;
-        ProbeRays rays;
+        SharedProbeRays rays;
+        ProbeVolumeList volumes;
     };
+    static_assert(offsetof(RelocationConstants, volumes) == 160, "ProbeRelocationCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct TexelDistanceConstants
     {
@@ -278,9 +282,58 @@ namespace
         atlas.Create(name, tilesPerRow * tileSize, rows * tileSize, 1, format);
     }
 
-    uint32_t GetRaysPerProbe(void)
+    std::span<const ProbeVolumeConstants> ListVolumes(const ProbeVolumeList& volumes)
     {
-        return s_UniformRaysPerProbe + s_GuidedRaysPerProbe;
+        return { volumes.volumes, volumes.volumeCount };
+    }
+
+    const ProbeVolumeConstants& FindVolumeOfProbe(const ProbeVolumeList& volumes, uint32_t probe)
+    {
+        uint32_t volume = 0;
+        for (uint32_t candidate = 1; candidate < volumes.volumeCount; ++candidate)
+        {
+            if (probe >= volumes.volumes[candidate].grid.firstProbe)
+                volume = candidate;
+        }
+        return volumes.volumes[volume];
+    }
+
+    ProbeLighting::RayCounts GetRayCounts(const ProbeVolumeConstants& volume)
+    {
+        return { .uniformRaysPerProbe = volume.uniformRaysPerProbe, .guidedRaysPerProbe = volume.guidedRaysPerProbe };
+    }
+
+    uint32_t GetMaxRaysPerProbe(const ProbeVolumeList& volumes)
+    {
+        uint32_t raysPerProbe = 0;
+        for (const ProbeVolumeConstants& volume : ListVolumes(volumes))
+            raysPerProbe = std::max(raysPerProbe, ProbeLighting::GetRaysPerProbe(GetRayCounts(volume)));
+        return raysPerProbe;
+    }
+
+    uint32_t GetMaxEmissiveSamplesPerProbe(const ProbeVolumeList& volumes)
+    {
+        uint32_t samplesPerProbe = 0;
+        for (const ProbeVolumeConstants& volume : ListVolumes(volumes))
+            samplesPerProbe = std::max(samplesPerProbe, volume.emissiveSamplesPerProbe);
+        return samplesPerProbe;
+    }
+
+    bool HaveSameRayCounts(const ProbeVolumeList& a, const ProbeVolumeList& b)
+    {
+        return std::ranges::equal(ListVolumes(a), ListVolumes(b), [](const ProbeVolumeConstants& x, const ProbeVolumeConstants& y) {
+            return x.uniformRaysPerProbe == y.uniformRaysPerProbe && x.guidedRaysPerProbe == y.guidedRaysPerProbe;
+        });
+    }
+
+    bool HasGuidedRays(const ProbeVolumeList& volumes)
+    {
+        return std::ranges::any_of(ListVolumes(volumes), [](const ProbeVolumeConstants& volume) { return volume.guidedRaysPerProbe > 0; });
+    }
+
+    bool HasEmissiveSamples(const SharedProbeEmissiveSampling& sampling, const ProbeVolumeList& volumes)
+    {
+        return sampling.emissiveTriangleCount > 0 && GetMaxEmissiveSamplesPerProbe(volumes) > 0;
     }
 
     constexpr uint32_t kMaxDistanceTexelsPerSide = 32;
@@ -313,10 +366,17 @@ namespace
 
     TuningSection s_Section("Dynamic GI/Probes", ShowSettings, SaveSettings, LoadSettings);
 
-    void FitProbeLayoutTo(const IrradianceProbeGrid& grid, const ProbeLighting::Settings& settings)
+    std::string JoinVolumeValues(const std::vector<std::string>& values)
     {
-        if (HasSameCounts(grid, s_Grid) && settings.uniformRaysPerProbe == s_UniformRaysPerProbe && settings.guidedRaysPerProbe == s_GuidedRaysPerProbe &&
-            s_DistanceTexelsPerSideSetting == s_DistanceTexelsPerSide)
+        std::string joined;
+        for (const std::string& value : values)
+            joined += (joined.empty() ? "" : ", ") + value;
+        return joined;
+    }
+
+    void FitProbeLayoutTo(const IrradianceProbeGrid& grid)
+    {
+        if (HasSameCounts(grid, s_Grid) && s_DistanceTexelsPerSideSetting == s_DistanceTexelsPerSide)
         {
             if (!IsSamePlacement(grid, s_Grid))
             {
@@ -332,32 +392,35 @@ namespace
         CreateProbeAtlas(s_ProbesDistance, L"Probes Distance", grid, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32G32_FLOAT);
         CreateProbeAtlas(s_ProbesTexelDistance, L"Probes Texel Distance", grid, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32_FLOAT);
         s_Grid = grid;
-        s_UniformRaysPerProbe = settings.uniformRaysPerProbe;
-        s_GuidedRaysPerProbe = settings.guidedRaysPerProbe;
         s_DistanceTexelsPerSide = s_DistanceTexelsPerSideSetting;
-        s_WeightedRayDirections.Create(L"Probe Weighted Ray Directions", GetRaysPerProbe(), GetProbeCount(grid), 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        s_RaySamples.Create(L"Probe Ray Samples", GetRaysPerProbe(), GetProbeCount(grid), 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        s_RayBackFaces.Create(L"Probe Ray Back Faces", GetRaysPerProbe(), GetProbeCount(grid), 1, DXGI_FORMAT_R8_UNORM);
         s_ProbesBackFaceRatio.Create(L"Probes Back Face Ratio", GetProbeCount(grid), 1, 1, DXGI_FORMAT_R32_FLOAT);
         s_ProbesOffset.Create(L"Probes Offset", GetProbeCount(grid), 1, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
         s_ProbesGuide.Create(L"Probes Guide", kProbeGuideTexelCount, GetProbeCount(grid), 1, DXGI_FORMAT_R32G32_FLOAT);
         s_ResetRequested = true;
     }
 
-    void FitEmissiveSamplesTo(uint32_t probeCount, uint32_t samplesPerProbe)
+    void FitRayBuffersTo(const ProbeVolumeList& volumes)
     {
-        s_EmissiveSamplesPerProbe = samplesPerProbe;
-        const uint32_t width = std::max(samplesPerProbe, 1u);
-        if (s_EmissiveSamples.GetWidth() == width && s_EmissiveSamples.GetHeight() == probeCount)
+        const uint32_t width = GetMaxRaysPerProbe(volumes);
+        if (HaveSameRayCounts(volumes, s_Volumes) && s_RaySamples.GetWidth() == width && s_RaySamples.GetHeight() == volumes.probeCount)
+            return;
+
+        ScopedTimer _prof(L"Probe Ray Buffers Create");
+        g_CommandManager.IdleGPU();
+        s_WeightedRayDirections.Create(L"Probe Weighted Ray Directions", width, volumes.probeCount, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_RaySamples.Create(L"Probe Ray Samples", width, volumes.probeCount, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_RayBackFaces.Create(L"Probe Ray Back Faces", width, volumes.probeCount, 1, DXGI_FORMAT_R8_UNORM);
+        s_ResetRequested = true;
+    }
+
+    void FitEmissiveSamplesTo(const ProbeVolumeList& volumes)
+    {
+        const uint32_t width = std::max(GetMaxEmissiveSamplesPerProbe(volumes), 1u);
+        if (s_EmissiveSamples.GetWidth() == width && s_EmissiveSamples.GetHeight() == volumes.probeCount)
             return;
 
         g_CommandManager.IdleGPU();
-        s_EmissiveSamples.Create(L"Probe Emissive Samples", width, probeCount, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
-    }
-
-    bool HasEmissiveSamples(const ProbeEmissiveSampling& sampling)
-    {
-        return sampling.samplesPerProbe > 0 && sampling.emissiveTriangleCount > 0;
+        s_EmissiveSamples.Create(L"Probe Emissive Samples", width, volumes.probeCount, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
     }
 
     ProbeVolumeConstants DescribeProbeVolume(const IrradianceProbeGrid& grid, const ProbeLighting::Settings& settings)
@@ -371,6 +434,9 @@ namespace
             .distanceSharpness = settings.distanceSharpness,
             .backFaceDistanceScale = settings.backFaceDistanceScale,
             .randomRayRotation = settings.randomRayRotation,
+            .uniformRaysPerProbe = settings.uniformRaysPerProbe,
+            .guidedRaysPerProbe = settings.guidedRaysPerProbe,
+            .emissiveSamplesPerProbe = settings.emissiveSamplesPerProbe,
             .spikeLimit = SpikeLimit::DescribeConstants(settings.spikeLimit, keepsOldIrradiance),
         };
     }
@@ -382,7 +448,7 @@ namespace
         return volumes;
     }
 
-    void TraceEmissiveSamples(ComputeContext& context, const ProbeEmissiveSampling& sampling, const ProbeVolumeList& volumes,
+    void TraceEmissiveSamples(ComputeContext& context, const SharedProbeEmissiveSampling& sampling, const ProbeVolumeList& volumes,
         const RaytracingScene::EmissiveTriangles& emissiveTriangles, const GIFrameInputs& inputs)
     {
         ScopedTimer _prof(kEmissiveTraceScope, context);
@@ -399,7 +465,7 @@ namespace
         inputs.scene.Bind(context, kEmissiveTraceScene);
         s_EmissiveTraceInputs.Bind(context, kEmissiveTraceInputs);
         s_EmissiveTraceOutputs.Bind(context, kEmissiveTraceOutputs);
-        context.Dispatch2D(sampling.samplesPerProbe, GetProbeCount(s_Grid));
+        context.Dispatch2D(GetMaxEmissiveSamplesPerProbe(volumes), volumes.probeCount);
     }
 
     void CopyProbeTileBorders(ComputeContext& context, ColorBuffer& atlas, uint32_t texelsPerSide)
@@ -441,7 +507,7 @@ namespace
         return Relocation{ settings.relocation, settings.weighting.maxBackFaceRatio };
     }
 
-    void RelocateProbes(ComputeContext& context, const Relocation& relocation, const GIFrameInputs& inputs)
+    void RelocateProbes(ComputeContext& context, const Relocation& relocation, const ProbeVolumeList& volumes, const GIFrameInputs& inputs)
     {
         ScopedTimer _prof(kRelocationScope, context);
 
@@ -453,6 +519,7 @@ namespace
             .minPushScale = relocation.settings.minPushScale,
             .minFrontFaceDistance = relocation.settings.minFrontFaceDistance * shortestSpacing,
             .grid = s_Grid,
+            .volumes = volumes,
         };
         s_RelocationOutputs.PointTo(0, s_ProbesOffset, s_ProbesOffset.GetUAV());
         context.SetRootSignature(s_RelocationRootSignature);
@@ -462,7 +529,7 @@ namespace
         s_RelocationOutputs.Bind(context, kRelocationOutputs);
         for (uint32_t iteration = 0; iteration < relocation.settings.iterations; ++iteration)
         {
-            constants.rays = { MakeRandomRotation(), s_UniformRaysPerProbe };
+            constants.rays = { .rotation = MakeRandomRotation() };
             context.SetDynamicConstantBufferView(kRelocationConstants, sizeof(constants), &constants);
             context.Dispatch1D(GetProbeCount(s_Grid), 64);
             context.InsertUAVBarrier(s_ProbesOffset);
@@ -623,14 +690,32 @@ IrradianceProbeGrid ProbeLighting::DescribeGrid(const Volume& volume)
     return grid;
 }
 
+ProbeLighting::RayCounts ProbeLighting::GetRayCountsOfProbe(uint32_t probe)
+{
+    return GetRayCounts(FindVolumeOfProbe(s_Volumes, probe));
+}
+
 void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
 {
+    uint64_t rayCount = 0;
+    uint64_t emissiveSampleCount = 0;
+    std::vector<std::string> raysPerProbe;
+    std::vector<std::string> emissiveSamplesPerProbe;
+    for (const ProbeVolumeConstants& volume : ListVolumes(s_Volumes))
+    {
+        const uint64_t probesOfVolume = GetProbeCount(volume.grid);
+        rayCount += probesOfVolume * GetRaysPerProbe(GetRayCounts(volume));
+        emissiveSampleCount += probesOfVolume * volume.emissiveSamplesPerProbe;
+        raysPerProbe.push_back(std::format("{} uniform + {} guided", volume.uniformRaysPerProbe, volume.guidedRaysPerProbe));
+        emissiveSamplesPerProbe.push_back(std::to_string(volume.emissiveSamplesPerProbe));
+    }
+
     const uint64_t probeCount = GetProbeCount(s_Grid);
     const uint64_t distanceTexelCount = probeCount * s_DistanceTexelsPerSide * s_DistanceTexelsPerSide;
     const uint64_t screenPixelCount = (uint64_t)s_ScreenIrradiance.GetWidth() * s_ScreenIrradiance.GetHeight();
     workload.passes.insert(workload.passes.end(), {
-        { kTraceScope, "ray", probeCount * GetRaysPerProbe() },
-        { kEmissiveTraceScope, "sample", probeCount * s_EmissiveSamplesPerProbe },
+        { kTraceScope, "ray", rayCount },
+        { kEmissiveTraceScope, "sample", emissiveSampleCount },
         { kRelocationScope, "probe", probeCount },
         { kTexelDistanceScope, "texel", distanceTexelCount },
         { kIrradianceUpdateScope, "probe", probeCount },
@@ -643,8 +728,8 @@ void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
     workload.conditions.insert(workload.conditions.end(), {
         { "Probes", std::format("{} x {} x {} = {}", s_Grid.counts[0], s_Grid.counts[1], s_Grid.counts[2], probeCount) },
         { "Probe Spacing", std::format("{} x {} x {}", (float)s_Grid.spacing.GetX(), (float)s_Grid.spacing.GetY(), (float)s_Grid.spacing.GetZ()) },
-        { "Rays per Probe", std::format("{} uniform + {} guided", s_UniformRaysPerProbe, s_GuidedRaysPerProbe) },
-        { "Emissive Samples per Probe", std::to_string(s_EmissiveSamplesPerProbe) },
+        { "Rays per Probe", JoinVolumeValues(raysPerProbe) },
+        { "Emissive Samples per Probe", JoinVolumeValues(emissiveSamplesPerProbe) },
         { "Distance Texels per Side", std::to_string(s_DistanceTexelsPerSide) },
         { "Screen Irradiance", std::format("{} x {}", s_ScreenIrradiance.GetWidth(), s_ScreenIrradiance.GetHeight()) },
     });
@@ -655,8 +740,10 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
     ScopedTimer _prof(L"Probe Lighting", context);
 
     const Settings& settings = volume.settings;
-    FitProbeLayoutTo(DescribeGrid(volume), settings);
-    FitEmissiveSamplesTo(GetProbeCount(s_Grid), settings.emissiveSamplesPerProbe);
+    FitProbeLayoutTo(DescribeGrid(volume));
+    const ProbeVolumeList volumesOfLayout = DescribeProbeVolumes(settings);
+    FitRayBuffersTo(volumesOfLayout);
+    FitEmissiveSamplesTo(volumesOfLayout);
     const std::optional<Relocation> relocation = DescribeRelocation(settings);
     if (relocation != s_RelocationOfProbes)
     {
@@ -677,26 +764,25 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
         context.TransitionResource(s_ProbesGuide, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, true);
         context.ClearUAV(s_ProbesGuide);
         s_Random.seed(0);
-        if (relocation)
-            RelocateProbes(context, *relocation, inputs);
         s_Progress.updates = 0;
-        MeasureTexelDistances(context, DescribeProbeVolumes(settings), inputs);
+        const ProbeVolumeList volumesOfReset = DescribeProbeVolumes(settings);
+        if (relocation)
+            RelocateProbes(context, *relocation, volumesOfReset, inputs);
+        MeasureTexelDistances(context, volumesOfReset, inputs);
         ++s_Progress.resets;
         s_ResetRequested = false;
     }
 
     const ProbeVolumeList volumes = DescribeProbeVolumes(settings);
+    s_Volumes = volumes;
     const uint32_t probeCount = volumes.probeCount;
     const Matrix4 rotation = settings.randomRayRotation ? MakeRandomRotation() : Matrix4(kIdentity);
-    const ProbeRays rays = {
+    const SharedProbeRays rays = {
         .rotation = rotation,
-        .uniformRaysPerProbe = s_UniformRaysPerProbe,
-        .guidedRaysPerProbe = s_GuidedRaysPerProbe,
         .update = s_Progress.updates,
     };
     const RaytracingScene::EmissiveTriangles emissiveTriangles = inputs.scene.GetEmissiveTriangles();
-    const ProbeEmissiveSampling emissiveSampling = {
-        .samplesPerProbe = settings.emissiveSamplesPerProbe,
+    const SharedProbeEmissiveSampling emissiveSampling = {
         .emissiveTriangleCount = emissiveTriangles.count,
         .update = s_Progress.updates,
     };
@@ -737,10 +823,10 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
         inputs.scene.Bind(context, kTraceScene);
         s_TraceInputs.Bind(context, kTraceInputs);
         s_TraceOutputs.Bind(context, kTraceOutputs);
-        context.Dispatch2D(GetRaysPerProbe(), probeCount);
+        context.Dispatch2D(GetMaxRaysPerProbe(volumes), probeCount);
     }
 
-    if (HasEmissiveSamples(emissiveSampling))
+    if (HasEmissiveSamples(emissiveSampling, volumes))
     {
         TraceEmissiveSamples(context, emissiveSampling, volumes, emissiveTriangles, inputs);
     }
@@ -767,7 +853,7 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
             context.SetPipelineState(s_IrradianceUpdatePSO);
             context.SetDynamicConstantBufferView(kUpdateConstants, sizeof(irradianceConstants), &irradianceConstants);
             context.SetDynamicDescriptor(kUpdateInputs, 1, s_EmissiveSamples.GetSRV());
-            if (HasEmissiveSamples(emissiveSampling))
+            if (HasEmissiveSamples(emissiveSampling, volumes))
                 context.SetDynamicDescriptor(kUpdateInputs, 2, emissiveTriangles.buffer.GetSRV());
             context.SetDynamicDescriptor(kUpdateInputs, 3, s_ProbesOffset.GetSRV());
             context.SetDynamicDescriptor(kUpdateInputs, 4, s_WeightedRayDirections.GetSRV());
@@ -792,7 +878,7 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
             context.Dispatch3D(s_DistanceTexelsPerSide, s_DistanceTexelsPerSide, probeCount, kProbeAtlasGroupSize, kProbeAtlasGroupSize, 1);
         }
 
-        if (s_GuidedRaysPerProbe > 0)
+        if (HasGuidedRays(volumes))
         {
             ScopedTimer _prof(kGuideUpdateScope, context);
             context.TransitionResource(s_ProbesGuide, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -876,8 +962,6 @@ ProbeLighting::Probes ProbeLighting::GetProbes(void)
         .guide = s_ProbesGuide,
         .weightedRayDirections = s_WeightedRayDirections,
         .raySamples = s_RaySamples,
-        .raysPerProbe = GetRaysPerProbe(),
-        .uniformRaysPerProbe = s_UniformRaysPerProbe,
         .emissiveSamples = s_EmissiveSamples,
     };
 }

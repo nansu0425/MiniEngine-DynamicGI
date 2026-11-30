@@ -3,7 +3,7 @@
 cbuffer Constants : register(b0)
 {
     uint DistanceTexelsPerSide;
-    ProbeRays Rays;
+    SharedProbeRays Rays;
     ProbeVolumeList Volumes;
 };
 

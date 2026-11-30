@@ -5,7 +5,7 @@
 
 cbuffer Constants : register(b0)
 {
-    ProbeEmissiveSampling EmissiveSampling;
+    SharedProbeEmissiveSampling EmissiveSampling;
     ProbeVolumeList Volumes;
 };
 
@@ -34,17 +34,32 @@ float4 TraceEmissiveSample(float3 origin, EmissivePoint emissivePoint)
     return float4(surface.emissive * cosine / (distance * distance * emissivePoint.areaPdf), distance);
 }
 
+void ClearSampleBeyondVolume(uint2 emissiveSample)
+{
+    uint2 size;
+    EmissiveSamples.GetDimensions(size.x, size.y);
+    if (emissiveSample.x < size.x)
+        EmissiveSamples[emissiveSample] = 0.0;
+}
+
 [numthreads(8, 8, 1)]
 void main(uint2 DTid : SV_DispatchThreadID)
 {
     const uint sample = DTid.x;
     const uint probe = DTid.y;
-    if (sample >= EmissiveSampling.samplesPerProbe || probe >= Volumes.probeCount)
+    if (probe >= Volumes.probeCount)
         return;
 
-    const IrradianceProbeGrid grid = GetVolumeOfProbe(Volumes, probe).grid;
-    const ProbePositions positions = MakeProbePositions(grid, ProbesOffset);
-    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(grid, probe));
-    const EmissivePoint emissivePoint = SampleProbeEmissivePoint(EmissiveSampling, EmissiveTriangles, probe, sample);
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
+    const ProbeEmissiveSampling sampling = GetProbeEmissiveSamplingOfVolume(EmissiveSampling, volume);
+    if (sample >= sampling.samplesPerProbe)
+    {
+        ClearSampleBeyondVolume(DTid);
+        return;
+    }
+
+    const ProbePositions positions = MakeProbePositions(volume.grid, ProbesOffset);
+    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(volume.grid, probe));
+    const EmissivePoint emissivePoint = SampleProbeEmissivePoint(sampling, EmissiveTriangles, probe, sample);
     EmissiveSamples[DTid] = TraceEmissiveSample(origin, emissivePoint);
 }

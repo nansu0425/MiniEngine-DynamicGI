@@ -7,8 +7,8 @@
 
 cbuffer Constants : register(b0)
 {
-    ProbeEmissiveSampling EmissiveSampling;
-    ProbeRays Rays;
+    SharedProbeEmissiveSampling EmissiveSampling;
+    SharedProbeRays Rays;
     ProbeVolumeList Volumes;
 };
 
@@ -19,11 +19,11 @@ Texture2D<float4> ProbesOffset : register(t3);
 Texture2D<float4> WeightedRayDirections : register(t4);
 RWTexture2D<float4> ProbesIrradiance : register(u0);
 
-float3 EstimateIrradianceFromRaySamples(uint probe, float3 texelDirection)
+float3 EstimateIrradianceFromRaySamples(ProbeRays rays, uint probe, float3 texelDirection)
 {
     float3 weightedRadiance = 0.0;
     float weightSum = 0.0;
-    for (uint ray = 0; ray < GetProbeRayCount(Rays); ++ray)
+    for (uint ray = 0; ray < GetProbeRayCount(rays); ++ray)
     {
         const float4 weightedDirection = WeightedRayDirections[uint2(ray, probe)];
         const float weight = weightedDirection.w * max(0.0, dot(texelDirection, weightedDirection.xyz));
@@ -33,21 +33,22 @@ float3 EstimateIrradianceFromRaySamples(uint probe, float3 texelDirection)
     return weightSum > 0.0 ? weightedRadiance / weightSum : 0.0;
 }
 
-float3 EstimateIrradianceFromEmissiveSamples(IrradianceProbeGrid grid, uint probe, float3 texelDirection)
+float3 EstimateIrradianceFromEmissiveSamples(ProbeVolumeConstants volume, uint probe, float3 texelDirection)
 {
-    if (!HasEmissiveSamples(EmissiveSampling))
+    const ProbeEmissiveSampling sampling = GetProbeEmissiveSamplingOfVolume(EmissiveSampling, volume);
+    if (!HasEmissiveSamples(sampling))
         return 0.0;
 
-    const ProbePositions positions = MakeProbePositions(grid, ProbesOffset);
-    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(grid, probe));
+    const ProbePositions positions = MakeProbePositions(volume.grid, ProbesOffset);
+    const float3 origin = GetProbePosition(positions, GetProbeCoordinate(volume.grid, probe));
     float3 weightedIrradiance = 0.0;
-    for (uint sample = 0; sample < EmissiveSampling.samplesPerProbe; ++sample)
+    for (uint sample = 0; sample < sampling.samplesPerProbe; ++sample)
     {
-        const EmissivePoint emissivePoint = SampleProbeEmissivePoint(EmissiveSampling, EmissiveTriangles, probe, sample);
+        const EmissivePoint emissivePoint = SampleProbeEmissivePoint(sampling, EmissiveTriangles, probe, sample);
         const float weight = max(0.0, dot(texelDirection, normalize(emissivePoint.position - origin)));
         weightedIrradiance += weight * EmissiveSamples[uint2(sample, probe)].rgb;
     }
-    return weightedIrradiance / (kPi * EmissiveSampling.samplesPerProbe);
+    return weightedIrradiance / (kPi * sampling.samplesPerProbe);
 }
 
 struct StoredIrradiance
@@ -71,7 +72,8 @@ void main(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID)
     const uint probe = Gid.x;
     const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
     const float3 texelDirection = GetProbeTexelDirection(kProbeIrradianceTexelsPerSide, GTid.xy);
-    const float3 irradiance = EstimateIrradianceFromRaySamples(probe, texelDirection) + EstimateIrradianceFromEmissiveSamples(volume.grid, probe, texelDirection);
+    const float3 irradiance = EstimateIrradianceFromRaySamples(GetProbeRaysOfVolume(Rays, volume), probe, texelDirection) +
+        EstimateIrradianceFromEmissiveSamples(volume, probe, texelDirection);
 
     uint2 atlasSize;
     ProbesIrradiance.GetDimensions(atlasSize.x, atlasSize.y);

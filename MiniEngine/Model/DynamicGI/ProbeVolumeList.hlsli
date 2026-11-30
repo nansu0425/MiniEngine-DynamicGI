@@ -14,6 +14,9 @@ struct ProbeVolumeConstants
     float distanceSharpness;
     float backFaceDistanceScale;
     uint randomRayRotation;
+    uint uniformRaysPerProbe;
+    uint guidedRaysPerProbe;
+    uint emissiveSamplesPerProbe;
     SpikeLimit spikeLimit;
 };
 
@@ -35,8 +38,19 @@ ProbeVolumeConstants GetVolumeOfProbe(ProbeVolumeList list, uint probe)
     return list.volumes[volume];
 }
 
-ProbeRays GetProbeRaysOfVolume(ProbeRays rays, ProbeVolumeConstants volume)
+ProbeRays CombineProbeRays(SharedProbeRays sharedRays, ProbeVolumeConstants volume)
 {
+    ProbeRays rays;
+    rays.rotation = sharedRays.rotation;
+    rays.uniformRaysPerProbe = volume.uniformRaysPerProbe;
+    rays.guidedRaysPerProbe = volume.guidedRaysPerProbe;
+    rays.update = sharedRays.update;
+    return rays;
+}
+
+ProbeRays GetProbeRaysOfVolume(SharedProbeRays sharedRays, ProbeVolumeConstants volume)
+{
+    ProbeRays rays = CombineProbeRays(sharedRays, volume);
     if (volume.randomRayRotation == 0)
         rays.rotation = float4x4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
     return rays;

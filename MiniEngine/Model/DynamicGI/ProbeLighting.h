@@ -34,6 +34,17 @@ namespace ProbeLighting
         Settings settings;
     };
 
+    struct RayCounts
+    {
+        uint32_t uniformRaysPerProbe;
+        uint32_t guidedRaysPerProbe;
+    };
+
+    inline uint32_t GetRaysPerProbe(const RayCounts& counts)
+    {
+        return counts.uniformRaysPerProbe + counts.guidedRaysPerProbe;
+    }
+
     struct Probes
     {
         const IrradianceProbeGrid& grid;
@@ -46,8 +57,6 @@ namespace ProbeLighting
         ColorBuffer& guide;
         ColorBuffer& weightedRayDirections;
         ColorBuffer& raySamples;
-        uint32_t raysPerProbe;
-        uint32_t uniformRaysPerProbe;
         ColorBuffer& emissiveSamples;
     };
 
@@ -69,6 +78,7 @@ namespace ProbeLighting
     void EstimateScreenIrradiance(ComputeContext& context, const ProbeWeighting::Settings& weighting, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
     Probes GetProbes(void);
+    RayCounts GetRayCountsOfProbe(uint32_t probe);
     ColorBuffer& GetScreenIrradiance(void);
 
     void ListResources(std::vector<GIProfiling::Resource>& resources);

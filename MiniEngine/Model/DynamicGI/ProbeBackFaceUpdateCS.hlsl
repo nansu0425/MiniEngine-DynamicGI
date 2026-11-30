@@ -2,7 +2,7 @@
 
 cbuffer Constants : register(b0)
 {
-    ProbeRays Rays;
+    SharedProbeRays Rays;
     ProbeVolumeList Volumes;
 };
 
@@ -16,11 +16,12 @@ void main(uint3 DTid : SV_DispatchThreadID)
     if (probe >= Volumes.probeCount)
         return;
 
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
     float backFaces = 0.0;
-    for (uint ray = 0; ray < Rays.uniformRaysPerProbe; ++ray)
+    for (uint ray = 0; ray < volume.uniformRaysPerProbe; ++ray)
         backFaces += RayBackFaces[uint2(ray, probe)];
-    const float ratio = backFaces / Rays.uniformRaysPerProbe;
+    const float ratio = backFaces / volume.uniformRaysPerProbe;
 
     const uint2 texel = uint2(probe, 0);
-    ProbesBackFaceRatio[texel] = lerp(ProbesBackFaceRatio[texel], ratio, GetVolumeOfProbe(Volumes, probe).blendWeight);
+    ProbesBackFaceRatio[texel] = lerp(ProbesBackFaceRatio[texel], ratio, volume.blendWeight);
 }

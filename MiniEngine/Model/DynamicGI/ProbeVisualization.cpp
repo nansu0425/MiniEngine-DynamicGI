@@ -269,8 +269,9 @@ void ProbeVisualization::DrawDistanceLines(GraphicsContext& context, const Camer
     constants.distanceTexelsPerSide = probes.distanceTexelsPerSide;
     constants.highlightedRay = highlightedRay.value_or(kNoHighlightedRay);
     constants.raySampleColor = settings.raySampleColor;
-    constants.uniformRaysPerProbe = probes.uniformRaysPerProbe;
-    constants.raysPerProbe = probes.raysPerProbe;
+    const ProbeLighting::RayCounts rayCounts = ProbeLighting::GetRayCountsOfProbe(probe);
+    constants.uniformRaysPerProbe = rayCounts.uniformRaysPerProbe;
+    constants.raysPerProbe = ProbeLighting::GetRaysPerProbe(rayCounts);
 
     context.SetRootSignature(s_LineRootSignature);
     context.SetPipelineState(s_LinePSO);
@@ -306,7 +307,7 @@ void ProbeVisualization::DrawDistanceLines(GraphicsContext& context, const Camer
     {
         constants.lines = DistanceLines::kRaySamples;
         context.SetDynamicConstantBufferView(kLineConstants, sizeof(constants), &constants);
-        context.DrawInstanced(kVerticesPerLine, probes.raysPerProbe);
+        context.DrawInstanced(kVerticesPerLine, constants.raysPerProbe);
     }
 }
 

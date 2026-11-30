@@ -3,7 +3,7 @@
 
 cbuffer Constants : register(b0)
 {
-    ProbeRays Rays;
+    SharedProbeRays Rays;
     ProbeVolumeList Volumes;
 };
 
@@ -18,13 +18,15 @@ void main(uint3 DTid : SV_DispatchThreadID)
     if (probe >= Volumes.probeCount)
         return;
 
-    const float blendWeight = GetVolumeOfProbe(Volumes, probe).blendWeight;
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
+    if (volume.guidedRaysPerProbe == 0)
+        return;
 
     float flux[kProbeGuideTexelCount];
     uint texel;
     for (texel = 0; texel < kProbeGuideTexelCount; ++texel)
         flux[texel] = 0.0;
-    for (uint ray = 0; ray < GetProbeRayCount(Rays); ++ray)
+    for (uint ray = 0; ray < GetProbeRayCount(GetProbeRaysOfVolume(Rays, volume)); ++ray)
     {
         const float4 weightedDirection = WeightedRayDirections[uint2(ray, probe)];
         // 한 texel의 flux = 해당 texel 범위에 해당하는 모든 ray에 대한 sum(ray가 담당하는 넓이 (solid angle) * ray의 밝기 (luminance))
@@ -34,7 +36,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
     float cumulativeFlux = 0.0;
     for (texel = 0; texel < kProbeGuideTexelCount; ++texel)
     {
-        const float blendedFlux = lerp(ProbesGuide[uint2(texel, probe)].x, flux[texel], blendWeight);
+        const float blendedFlux = lerp(ProbesGuide[uint2(texel, probe)].x, flux[texel], volume.blendWeight);
         cumulativeFlux += blendedFlux;
         ProbesGuide[uint2(texel, probe)] = float2(blendedFlux, cumulativeFlux);
     }

@@ -3,6 +3,13 @@
 
 #include "Core/Shaders/Random.hlsli"
 #include "Model/Raytracing/EmissiveTriangles.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
+
+struct SharedProbeEmissiveSampling
+{
+    uint emissiveTriangleCount;
+    uint update;
+};
 
 struct ProbeEmissiveSampling
 {
@@ -10,6 +17,15 @@ struct ProbeEmissiveSampling
     uint emissiveTriangleCount;
     uint update;
 };
+
+ProbeEmissiveSampling GetProbeEmissiveSamplingOfVolume(SharedProbeEmissiveSampling sharedSampling, ProbeVolumeConstants volume)
+{
+    ProbeEmissiveSampling sampling;
+    sampling.samplesPerProbe = volume.emissiveSamplesPerProbe;
+    sampling.emissiveTriangleCount = sharedSampling.emissiveTriangleCount;
+    sampling.update = sharedSampling.update;
+    return sampling;
+}
 
 bool HasEmissiveSamples(ProbeEmissiveSampling sampling)
 {

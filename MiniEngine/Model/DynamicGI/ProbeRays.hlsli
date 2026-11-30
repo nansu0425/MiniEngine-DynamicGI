@@ -3,6 +3,12 @@
 
 #include "Core/Shaders/IrradianceProbes.hlsli"
 
+struct SharedProbeRays
+{
+    float4x4 rotation;
+    uint update;
+};
+
 struct ProbeRays
 {
     float4x4 rotation;
