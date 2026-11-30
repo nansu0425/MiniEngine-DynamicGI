@@ -40,13 +40,18 @@ float3 DecodeGBufferGeometryNormal(float4 geometryNormalAndRoughness)
     return geometryNormalAndRoughness.xyz;
 }
 
+float DecodeGBufferRoughness(float4 geometryNormalAndRoughness)
+{
+    return geometryNormalAndRoughness.w;
+}
+
 bool DecodeGBuffer(float4 targets[kNumGBufferTargets], out RasterSurface surface)
 {
     surface.position = DecodeGBufferPosition(targets[kGBufferPositionTarget]);
     surface.shadingNormal = targets[1].xyz;
     surface.metallic = targets[1].w;
     surface.geometryNormal = DecodeGBufferGeometryNormal(targets[kGBufferGeometryNormalTarget]);
-    surface.roughness = targets[kGBufferGeometryNormalTarget].w;
+    surface.roughness = DecodeGBufferRoughness(targets[kGBufferGeometryNormalTarget]);
     surface.baseColor = targets[3];
     surface.emissive = targets[4].rgb;
     surface.vertexNormal = targets[5].xyz;
