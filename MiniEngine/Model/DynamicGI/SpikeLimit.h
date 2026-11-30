@@ -11,6 +11,16 @@ namespace SpikeLimit
         float floor = 0.01f;
     };
 
+    constexpr float kMinSigmas = 2.0f;
+    constexpr float kMaxSigmas = 16.0f;
+
+    inline Settings ClampSettings(Settings settings)
+    {
+        settings.sigmas = std::max(kMinSigmas, std::min(settings.sigmas, kMaxSigmas));
+        settings.floor = std::max(0.0f, settings.floor);
+        return settings;
+    }
+
     __declspec(align(16)) struct Constants
     {
         float sigmas;

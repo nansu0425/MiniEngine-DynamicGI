@@ -18,20 +18,13 @@ namespace
     constexpr uint32_t kMaxGuidedRaysPerProbe = 1024;
     constexpr uint32_t kMaxEmissiveSamplesPerProbe = 256;
     constexpr float kMaxHysteresis = 0.999f;
-    constexpr float kMinSpikeLimitSigmas = 2.0f;
-    constexpr float kMaxSpikeLimitSigmas = 16.0f;
     constexpr float kMaxDistanceSharpness = 100.0f;
-    constexpr uint32_t kMaxDistanceTexelsPerSide = 32;
     constexpr float kMaxSelfShadowBias = 0.5f;
     constexpr float kMaxChebyshevExponent = 8.0f;
     constexpr uint32_t kMaxRelocationIterations = 16;
     constexpr float kMaxProbeOffset = 0.5f;
     constexpr float kMinPushScale = 1.0f;
     constexpr float kMaxPushScale = 2.0f;
-    constexpr uint32_t kMaxAccumulatedSpecularFrames = 64;
-    constexpr uint32_t kMaxReuseSamples = 16;
-    constexpr uint32_t kMaxReuseRadius = 32;
-    constexpr uint32_t kMaxSpatialFilterLevels = 5;
 
     const char* kVisibilityNames[] = { "None", "Shadow Ray", "Chebyshev" };
     const char* kFacingNormalNames[] = { "Geometry", "Shading" };
@@ -45,13 +38,6 @@ namespace
         return AxisAlignedBox(center - halfSize, center + halfSize);
     }
 
-    SpikeLimit::Settings ClampSettings(SpikeLimit::Settings settings)
-    {
-        settings.sigmas = std::max(kMinSpikeLimitSigmas, std::min(settings.sigmas, kMaxSpikeLimitSigmas));
-        settings.floor = std::max(0.0f, settings.floor);
-        return settings;
-    }
-
     ProbeLighting::Settings ClampSettings(ProbeLighting::Settings settings)
     {
         for (uint32_t& count : settings.probeCounts)
@@ -60,9 +46,8 @@ namespace
         settings.guidedRaysPerProbe = std::min(settings.guidedRaysPerProbe, kMaxGuidedRaysPerProbe);
         settings.emissiveSamplesPerProbe = std::min(settings.emissiveSamplesPerProbe, kMaxEmissiveSamplesPerProbe);
         settings.hysteresis = std::max(0.0f, std::min(settings.hysteresis, kMaxHysteresis));
-        settings.spikeLimit = ClampSettings(settings.spikeLimit);
+        settings.spikeLimit = SpikeLimit::ClampSettings(settings.spikeLimit);
         settings.distanceSharpness = std::max(1.0f, std::min(settings.distanceSharpness, kMaxDistanceSharpness));
-        settings.distanceTexelsPerSide = std::max(1u, std::min(settings.distanceTexelsPerSide, kMaxDistanceTexelsPerSide));
         settings.backFaceDistanceScale = std::max(0.0f, std::min(settings.backFaceDistanceScale, 1.0f));
         ProbeWeighting::Settings& weighting = settings.weighting;
         weighting.selfShadowBias = std::max(0.0f, std::min(weighting.selfShadowBias, kMaxSelfShadowBias));
@@ -76,28 +61,6 @@ namespace
         relocation.maxPushScale = std::max(kMinPushScale, std::min(relocation.maxPushScale, kMaxPushScale));
         relocation.minPushScale = std::max(kMinPushScale, std::min(relocation.minPushScale, relocation.maxPushScale));
         relocation.minFrontFaceDistance = std::max(0.0f, std::min(relocation.minFrontFaceDistance, kMaxProbeOffset));
-        return settings;
-    }
-
-    RayTracedSpecular::Settings ClampSettings(RayTracedSpecular::Settings settings)
-    {
-        settings.probeAboveRoughness = std::max(0.0f, std::min(settings.probeAboveRoughness, 1.0f));
-        settings.traceBelowRoughness = std::max(0.0f, std::min(settings.traceBelowRoughness, settings.probeAboveRoughness));
-        settings.maxAccumulatedFrames = std::max(1u, std::min(settings.maxAccumulatedFrames, kMaxAccumulatedSpecularFrames));
-        settings.historyMaxPlaneDistance = std::max(0.0f, std::min(settings.historyMaxPlaneDistance, 1.0f));
-        settings.historyMinNormalCosine = std::max(0.0f, std::min(settings.historyMinNormalCosine, 1.0f));
-        RayTracedSpecular::SpikeLimiting& spikeLimiting = settings.spikeLimiting;
-        spikeLimiting.limit = ClampSettings(spikeLimiting.limit);
-        spikeLimiting.minFrames = std::max(1u, std::min(spikeLimiting.minFrames, settings.maxAccumulatedFrames));
-        RayTracedSpecular::NeighborRayReuse& reuse = settings.reuse;
-        reuse.samples = std::max(1u, std::min(reuse.samples, kMaxReuseSamples));
-        reuse.radius = std::max(1u, std::min(reuse.radius, kMaxReuseRadius));
-        reuse.maxPlaneDistance = std::max(0.0f, std::min(reuse.maxPlaneDistance, 1.0f));
-        reuse.minNormalCosine = std::max(0.0f, std::min(reuse.minNormalCosine, 1.0f));
-        RayTracedSpecular::SpatialFilter& filter = settings.filter;
-        filter.levels = std::max(1u, std::min(filter.levels, kMaxSpatialFilterLevels));
-        filter.maxPlaneDistance = std::max(0.0f, std::min(filter.maxPlaneDistance, 1.0f));
-        filter.minNormalCosine = std::max(0.0f, std::min(filter.minNormalCosine, 1.0f));
         return settings;
     }
 
@@ -154,7 +117,7 @@ namespace
             "so a single bright ray cannot make the probe flash. Each texel keeps the mean and the deviation of the luminance of its updates, "
             "and an update may be as bright as the mean plus Spike Limit Sigmas deviations. Light that stays brighter raises the deviation and gets through "
             "over the updates. The light scaled away is lost. Updates right after the probes are cleared are not limited, and none is while Hysteresis is 0.");
-        ImGui::SliderFloat("Spike Limit Sigmas", &probe.spikeLimit.sigmas, kMinSpikeLimitSigmas, kMaxSpikeLimitSigmas);
+        ImGui::SliderFloat("Spike Limit Sigmas", &probe.spikeLimit.sigmas, SpikeLimit::kMinSigmas, SpikeLimit::kMaxSigmas);
         ImGui::SetItemTooltip("How many deviations above the mean luminance of a texel's updates an update may be. Lower values cut more flashes and lose more light.");
         ImGui::DragFloat("Spike Limit Floor", &probe.spikeLimit.floor, 0.001f, 0.0f, FLT_MAX, "%.4f");
         ImGui::SetItemTooltip("The luminance Limit Spikes never limits an update below, so a texel that keeps no irradiance can still brighten.");
@@ -164,8 +127,6 @@ namespace
         ImGui::SliderFloat("Distance Sharpness", &probe.distanceSharpness, 1.0f, kMaxDistanceSharpness);
         ImGui::SetItemTooltip("Exponent on the cosine between a distance texel and a ray that weights the ray's distance in the texel. "
             "Higher values keep only the rays close to the texel direction. The irradiance keeps the cosine itself.");
-        ImGui::InputScalar("Distance Texels per Side", ImGuiDataType_U32, &probe.distanceTexelsPerSide, &step);
-        ImGui::SetItemTooltip("Texels along each side of a probe's octahedral distance map. The irradiance map keeps 8.");
         ImGui::SliderFloat("Back Face Distance Scale", &probe.backFaceDistanceScale, 0.0f, 1.0f);
         ImGui::SetItemTooltip("A probe ray that first hits the back face of a single-sided material records no radiance "
             "and this fraction of the distance it hit, so the points beyond that face see the probe as occluded.");
@@ -232,114 +193,13 @@ namespace
             "as a fraction of the shortest probe spacing. A closer probe moves straight away from that face until it is this far, "
             "or halfway to what lies behind it if that is nearer. A probe the move would take beyond Max Probe Offset stays. 0 moves none.");
     }
-
-    void ShowSpikeLimitingSettings(RayTracedSpecular::SpikeLimiting& spikeLimiting)
-    {
-        ImGui::Checkbox("Limit Specular Spikes", &spikeLimiting.limit.enabled);
-        ImGui::SetItemTooltip("Scales down the traced light of a frame that is much brighter than a pixel's earlier frames usually are before the pixel averages it in, "
-            "so a single ray that hits a bright point cannot make the pixel flash over the frames that follow. "
-            "Each pixel keeps the mean and the deviation of the luminance of the frames it averaged, "
-            "and a frame may be as bright as the mean plus Specular Spike Limit Sigmas deviations. Light that stays brighter raises the deviation and gets through "
-            "over the frames. The light scaled away is lost. A pixel that has averaged fewer than Specular Spike Limit Min Frames frames is not limited.");
-        ImGui::BeginDisabled(!spikeLimiting.limit.enabled);
-        ImGui::SliderFloat("Specular Spike Limit Sigmas", &spikeLimiting.limit.sigmas, kMinSpikeLimitSigmas, kMaxSpikeLimitSigmas);
-        ImGui::SetItemTooltip("How many deviations above the mean luminance of a pixel's frames a frame may be. Lower values cut more flashes and lose more light.");
-        ImGui::DragFloat("Specular Spike Limit Floor", &spikeLimiting.limit.floor, 0.001f, 0.0f, FLT_MAX, "%.4f");
-        ImGui::SetItemTooltip("The luminance Limit Specular Spikes never limits a frame below, so a pixel whose frames traced no light can still brighten.");
-        const uint32_t step = 1;
-        ImGui::InputScalar("Specular Spike Limit Min Frames", ImGuiDataType_U32, &spikeLimiting.minFrames, &step);
-        ImGui::SetItemTooltip("Fewest frames a pixel must have averaged before its next frame is limited, so the mean and the deviation come from enough frames. "
-            "It stays at or below Max Accumulated Frames.");
-        ImGui::EndDisabled();
-    }
-
-    void ShowReuseSettings(RayTracedSpecular::NeighborRayReuse& reuse)
-    {
-        ImGui::Checkbox("Reuse Neighbor Rays", &reuse.enabled);
-        ImGui::SetItemTooltip("Lights each pixel with its own ray and the rays of nearby pixels on the same surface. "
-            "Each ray counts by how much the pixel's specular lobe reflects from the direction toward the point the ray hit, over the probability "
-            "its own pixel picked the ray with, so a bright point one ray hit spreads over the pixels around it. "
-            "Off, each pixel takes its own ray alone.");
-        ImGui::BeginDisabled(!reuse.enabled);
-        const uint32_t step = 1;
-        ImGui::InputScalar("Reuse Samples", ImGuiDataType_U32, &reuse.samples, &step);
-        ImGui::SetItemTooltip("Rays each pixel takes, its own ray included. The others come from pixels spread in a spiral within Reuse Radius, "
-            "turned by a new random angle for each pixel every frame. 1 takes the pixel's own ray alone.");
-        ImGui::InputScalar("Reuse Radius", ImGuiDataType_U32, &reuse.radius, &step);
-        ImGui::SetItemTooltip("Farthest a pixel whose ray is taken may be, in pixels.");
-        ImGui::DragFloat("Reuse Max Plane Distance", &reuse.maxPlaneDistance, 0.0005f, 0.0f, 1.0f, "%.4f");
-        ImGui::SetItemTooltip("A pixel takes the ray of a nearby pixel only if that pixel's surface lies closer than this to the plane of the pixel's surface, "
-            "as a fraction of the distance from the camera to the surface. 0 takes no ray but the pixel's own.");
-        ImGui::SliderFloat("Reuse Min Normal Cosine", &reuse.minNormalCosine, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("A pixel takes the ray of a nearby pixel only if the cosine between the geometry normals of the two pixels' surfaces "
-            "is above this. 1 takes no ray but the pixel's own.");
-        ImGui::EndDisabled();
-    }
-
-    void ShowSpatialFilterSettings(RayTracedSpecular::SpatialFilter& filter)
-    {
-        ImGui::Checkbox("Spatial Filter", &filter.enabled);
-        ImGui::SetItemTooltip("Averages the light each pixel accumulated with the light of nearby pixels on the same surface before the pixel is shaded. "
-            "Each nearby pixel counts less the more its roughness differs from the pixel's. "
-            "The frames accumulated next keep the light before this average. Off, each pixel is shaded with the light it accumulated.");
-        ImGui::BeginDisabled(!filter.enabled);
-        const uint32_t step = 1;
-        ImGui::InputScalar("Spatial Filter Levels", ImGuiDataType_U32, &filter.levels, &step);
-        ImGui::SetItemTooltip("Times the average is taken, each over the 3 by 3 pixels around the pixel, 1 pixel apart the first time and twice as far apart each time after. "
-            "The light reaches 2 to the power of this, minus 1, pixels away.");
-        ImGui::DragFloat("Spatial Filter Max Plane Distance", &filter.maxPlaneDistance, 0.0005f, 0.0f, 1.0f, "%.4f");
-        ImGui::SetItemTooltip("A pixel averages in a nearby pixel only if that pixel's surface lies closer than this to the plane of the pixel's surface, "
-            "as a fraction of the distance from the camera to the surface. 0 averages in no pixel but the pixel itself.");
-        ImGui::SliderFloat("Spatial Filter Min Normal Cosine", &filter.minNormalCosine, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("A pixel averages in a nearby pixel only if the cosine between the geometry normals of the two pixels' surfaces "
-            "is above this. 1 averages in no pixel but the pixel itself.");
-        ImGui::EndDisabled();
-    }
-
-    void ShowSpecularSettings(RayTracedSpecular::Settings& specular)
-    {
-        ImGui::Checkbox("Ray Traced Specular", &specular.enabled);
-        ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from one ray traced from each pixel every frame "
-            "or, on rough pixels, from the probe irradiance, while the Indirect of the Dynamic GI Debug panel is Probe. The probes give the diffuse lobe and the points the rays hit. "
-            "While Reuse Neighbor Rays is on, each pixel also takes the rays of nearby pixels on the same surface. "
-            "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames. "
-            "While Spatial Filter is on, each pixel then averages that light with the light of nearby pixels on the same surface.");
-        ImGui::BeginDisabled(!specular.enabled);
-        const uint32_t step = 1;
-        ImGui::SliderFloat("Trace Below Roughness", &specular.traceBelowRoughness, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("Pixels up to this roughness take their specular light from the rays alone. "
-            "Above it, the specular light blends toward the probe irradiance reflected by the specular lobe.");
-        ImGui::SliderFloat("Probe Above Roughness", &specular.probeAboveRoughness, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("Pixels from this roughness up, if above Trace Below Roughness, take their specular light from the probe irradiance alone "
-            "and trace no rays. It stays at or above Trace Below Roughness.");
-        ImGui::InputScalar("Max Accumulated Frames", ImGuiDataType_U32, &specular.maxAccumulatedFrames, &step);
-        ImGui::SetItemTooltip("Most frames whose traced light a pixel averages. Until a pixel has this many, every frame counts the same; "
-            "after that, the newest frame counts 1 over this. 1 keeps only the current frame. "
-            "A pixel starts over when the surface it sees was not seen in the last frame, "
-            "and every pixel starts over after a resize, a scene change, or a frame without Ray Traced Specular.");
-        ImGui::DragFloat("History Max Plane Distance", &specular.historyMaxPlaneDistance, 0.0005f, 0.0f, 1.0f, "%.4f");
-        ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the point lies closer than this to the plane of the pixel's surface, "
-            "as a fraction of the distance from the camera to the surface. 0 keeps nothing, so no frames are accumulated.");
-        ImGui::SliderFloat("History Min Normal Cosine", &specular.historyMinNormalCosine, 0.0f, 1.0f);
-        ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the cosine between the geometry normals of the point "
-            "and of the pixel's surface is above this. 1 keeps nothing, so no frames are accumulated.");
-        ShowSpikeLimitingSettings(specular.spikeLimiting);
-        ShowReuseSettings(specular.reuse);
-        ShowSpatialFilterSettings(specular.filter);
-        ImGui::EndDisabled();
-    }
 }
 
 DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox()> findModelBounds)
     : Component({ "Position", "Size", "Probes X", "Probes Y", "Probes Z", "Rays per Probe", "Guided Rays per Probe", "Emissive Samples per Probe", "Hysteresis", "Limit Spikes", "Spike Limit Sigmas", "Spike Limit Floor", "Random Ray Rotation", "Distance Sharpness",
-        "Distance Texels per Side", "Back Face Distance Scale", "Visibility", "Self Shadow Bias", "Chebyshev Exponent",
+        "Back Face Distance Scale", "Visibility", "Self Shadow Bias", "Chebyshev Exponent",
         "Weight Crush Threshold", "Facing Weight", "Min Facing Weight", "Facing Normal", "Probe Classification", "Max Back Face Ratio",
-        "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
-        "Ray Traced Specular", "Trace Below Roughness", "Probe Above Roughness",
-        "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine",
-        "Limit Specular Spikes", "Specular Spike Limit Sigmas", "Specular Spike Limit Floor", "Specular Spike Limit Min Frames",
-        "Reuse Neighbor Rays", "Reuse Samples", "Reuse Radius", "Reuse Max Plane Distance", "Reuse Min Normal Cosine",
-        "Spatial Filter", "Spatial Filter Levels", "Spatial Filter Max Plane Distance", "Spatial Filter Min Normal Cosine" }),
+        "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance" }),
     m_FindModelBounds(std::move(findModelBounds))
 {
 }
@@ -348,11 +208,6 @@ void DynamicGIVolumeComponent::SetVolume(const ProbeLighting::Volume& volume)
 {
     m_Volume.bounds = MakeBounds(volume.bounds.GetCenter(), volume.bounds.GetDimensions());
     m_Volume.settings = ClampSettings(volume.settings);
-}
-
-void DynamicGIVolumeComponent::SetSpecular(const RayTracedSpecular::Settings& specular)
-{
-    m_Specular = ClampSettings(specular);
 }
 
 void DynamicGIVolumeComponent::FitToModel()
@@ -379,7 +234,6 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Spike Limit Floor"] = MeasurementConditions::FormatFloat(probe.spikeLimit.floor);
     values["Random Ray Rotation"] = SettingValues::FormatFlag(probe.randomRayRotation);
     values["Distance Sharpness"] = MeasurementConditions::FormatFloat(probe.distanceSharpness);
-    values["Distance Texels per Side"] = std::to_string(probe.distanceTexelsPerSide);
     values["Back Face Distance Scale"] = MeasurementConditions::FormatFloat(probe.backFaceDistanceScale);
     values["Visibility"] = kVisibilityNames[(int)probe.weighting.visibility];
     values["Self Shadow Bias"] = MeasurementConditions::FormatFloat(probe.weighting.selfShadowBias);
@@ -397,25 +251,6 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Back Face Push Min Scale"] = MeasurementConditions::FormatFloat(probe.relocation.minPushScale);
     values["Min Front Face Distance"] = MeasurementConditions::FormatFloat(probe.relocation.minFrontFaceDistance);
 
-    values["Ray Traced Specular"] = SettingValues::FormatFlag(m_Specular.enabled);
-    values["Trace Below Roughness"] = MeasurementConditions::FormatFloat(m_Specular.traceBelowRoughness);
-    values["Probe Above Roughness"] = MeasurementConditions::FormatFloat(m_Specular.probeAboveRoughness);
-    values["Max Accumulated Frames"] = std::to_string(m_Specular.maxAccumulatedFrames);
-    values["History Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.historyMaxPlaneDistance);
-    values["History Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.historyMinNormalCosine);
-    values["Limit Specular Spikes"] = SettingValues::FormatFlag(m_Specular.spikeLimiting.limit.enabled);
-    values["Specular Spike Limit Sigmas"] = MeasurementConditions::FormatFloat(m_Specular.spikeLimiting.limit.sigmas);
-    values["Specular Spike Limit Floor"] = MeasurementConditions::FormatFloat(m_Specular.spikeLimiting.limit.floor);
-    values["Specular Spike Limit Min Frames"] = std::to_string(m_Specular.spikeLimiting.minFrames);
-    values["Reuse Neighbor Rays"] = SettingValues::FormatFlag(m_Specular.reuse.enabled);
-    values["Reuse Samples"] = std::to_string(m_Specular.reuse.samples);
-    values["Reuse Radius"] = std::to_string(m_Specular.reuse.radius);
-    values["Reuse Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.reuse.maxPlaneDistance);
-    values["Reuse Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.reuse.minNormalCosine);
-    values["Spatial Filter"] = SettingValues::FormatFlag(m_Specular.filter.enabled);
-    values["Spatial Filter Levels"] = std::to_string(m_Specular.filter.levels);
-    values["Spatial Filter Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.filter.maxPlaneDistance);
-    values["Spatial Filter Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.filter.minNormalCosine);
 }
 
 void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
@@ -439,7 +274,6 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadFloat(values, "Spike Limit Floor", probe.spikeLimit.floor);
     SettingValues::ReadFlag(values, "Random Ray Rotation", probe.randomRayRotation);
     SettingValues::ReadFloat(values, "Distance Sharpness", probe.distanceSharpness);
-    SettingValues::ReadUInt(values, "Distance Texels per Side", probe.distanceTexelsPerSide);
     SettingValues::ReadFloat(values, "Back Face Distance Scale", probe.backFaceDistanceScale);
     SettingValues::ReadName(values, "Visibility", kVisibilityNames, probe.weighting.visibility);
     SettingValues::ReadFloat(values, "Self Shadow Bias", probe.weighting.selfShadowBias);
@@ -459,27 +293,6 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
 
     SetVolume({ MakeBounds(center, size), probe });
 
-    RayTracedSpecular::Settings specular;
-    SettingValues::ReadFlag(values, "Ray Traced Specular", specular.enabled);
-    SettingValues::ReadFloat(values, "Trace Below Roughness", specular.traceBelowRoughness);
-    SettingValues::ReadFloat(values, "Probe Above Roughness", specular.probeAboveRoughness);
-    SettingValues::ReadUInt(values, "Max Accumulated Frames", specular.maxAccumulatedFrames);
-    SettingValues::ReadFloat(values, "History Max Plane Distance", specular.historyMaxPlaneDistance);
-    SettingValues::ReadFloat(values, "History Min Normal Cosine", specular.historyMinNormalCosine);
-    SettingValues::ReadFlag(values, "Limit Specular Spikes", specular.spikeLimiting.limit.enabled);
-    SettingValues::ReadFloat(values, "Specular Spike Limit Sigmas", specular.spikeLimiting.limit.sigmas);
-    SettingValues::ReadFloat(values, "Specular Spike Limit Floor", specular.spikeLimiting.limit.floor);
-    SettingValues::ReadUInt(values, "Specular Spike Limit Min Frames", specular.spikeLimiting.minFrames);
-    SettingValues::ReadFlag(values, "Reuse Neighbor Rays", specular.reuse.enabled);
-    SettingValues::ReadUInt(values, "Reuse Samples", specular.reuse.samples);
-    SettingValues::ReadUInt(values, "Reuse Radius", specular.reuse.radius);
-    SettingValues::ReadFloat(values, "Reuse Max Plane Distance", specular.reuse.maxPlaneDistance);
-    SettingValues::ReadFloat(values, "Reuse Min Normal Cosine", specular.reuse.minNormalCosine);
-    SettingValues::ReadFlag(values, "Spatial Filter", specular.filter.enabled);
-    SettingValues::ReadUInt(values, "Spatial Filter Levels", specular.filter.levels);
-    SettingValues::ReadFloat(values, "Spatial Filter Max Plane Distance", specular.filter.maxPlaneDistance);
-    SettingValues::ReadFloat(values, "Spatial Filter Min Normal Cosine", specular.filter.minNormalCosine);
-    SetSpecular(specular);
 }
 
 Vector3 DynamicGIVolumeIcon::GetPosition() const
@@ -539,11 +352,6 @@ void ShowDynamicGIVolumeDetails(DynamicGIVolumeComponent& volume)
     ImGui::SeparatorText("Probe Relocation");
     ShowRelocationSettings(edited.settings.relocation);
     volume.SetVolume(edited);
-
-    RayTracedSpecular::Settings specular = volume.GetSpecular();
-    ImGui::SeparatorText("Specular");
-    ShowSpecularSettings(specular);
-    volume.SetSpecular(specular);
 }
 
 void DrawSelectedDynamicGIVolume(GraphicsContext& context, const Camera& camera)

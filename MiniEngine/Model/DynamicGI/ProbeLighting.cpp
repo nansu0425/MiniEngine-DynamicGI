@@ -10,6 +10,7 @@
 #include "Core/Graphics/Resource/ColorBuffer.h"
 #include "Core/Graphics/Resource/BufferManager.h"
 #include "Core/Graphics/Resource/ShadowBuffer.h"
+#include "Core/Scene/SettingValues.h"
 
 #include "Output/Model/CompiledShaders/ProbeTraceCS.h"
 #include "Output/Model/CompiledShaders/ProbeEmissiveTraceCS.h"
@@ -22,6 +23,7 @@
 #include "Output/Model/CompiledShaders/ProbeBorderCS.h"
 #include "Output/Model/CompiledShaders/ProbeScreenIrradianceCS.h"
 
+#include <imgui.h>
 #include <algorithm>
 #include <format>
 #include <optional>
@@ -248,10 +250,40 @@ namespace
         return s_UniformRaysPerProbe + s_GuidedRaysPerProbe;
     }
 
+    constexpr uint32_t kMaxDistanceTexelsPerSide = 32;
+    uint32_t s_DistanceTexelsPerSideSetting = 8;
+
+    uint32_t ClampDistanceTexelsPerSide(uint32_t texelsPerSide)
+    {
+        return std::max(1u, std::min(texelsPerSide, kMaxDistanceTexelsPerSide));
+    }
+
+    void ShowSettings(void)
+    {
+        const uint32_t step = 1;
+        ImGui::InputScalar("Distance Texels per Side", ImGuiDataType_U32, &s_DistanceTexelsPerSideSetting, &step);
+        ImGui::SetItemTooltip("Texels along each side of a probe's octahedral distance map. The irradiance map keeps 8.");
+        TuningSection::MakeItemResettable("Distance Texels per Side");
+        s_DistanceTexelsPerSideSetting = ClampDistanceTexelsPerSide(s_DistanceTexelsPerSideSetting);
+    }
+
+    void SaveSettings(TuningSection::Values& values)
+    {
+        values["Distance Texels per Side"] = std::to_string(s_DistanceTexelsPerSideSetting);
+    }
+
+    void LoadSettings(const TuningSection::Values& values)
+    {
+        SettingValues::ReadUInt(values, "Distance Texels per Side", s_DistanceTexelsPerSideSetting);
+        s_DistanceTexelsPerSideSetting = ClampDistanceTexelsPerSide(s_DistanceTexelsPerSideSetting);
+    }
+
+    TuningSection s_Section("Dynamic GI/Probes", ShowSettings, SaveSettings, LoadSettings);
+
     void FitProbeLayoutTo(const IrradianceProbeGrid& grid, const ProbeLighting::Settings& settings)
     {
         if (HasSameCounts(grid, s_Grid) && settings.uniformRaysPerProbe == s_UniformRaysPerProbe && settings.guidedRaysPerProbe == s_GuidedRaysPerProbe &&
-            settings.distanceTexelsPerSide == s_DistanceTexelsPerSide)
+            s_DistanceTexelsPerSideSetting == s_DistanceTexelsPerSide)
         {
             if (!IsSamePlacement(grid, s_Grid))
             {
@@ -264,12 +296,12 @@ namespace
         ScopedTimer _prof(L"Probe Layout Create");
         g_CommandManager.IdleGPU();
         CreateProbeAtlas(s_ProbesIrradiance, L"Probes Irradiance", grid, kProbeIrradianceTexelsPerSide, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        CreateProbeAtlas(s_ProbesDistance, L"Probes Distance", grid, settings.distanceTexelsPerSide, DXGI_FORMAT_R32G32_FLOAT);
-        CreateProbeAtlas(s_ProbesTexelDistance, L"Probes Texel Distance", grid, settings.distanceTexelsPerSide, DXGI_FORMAT_R32_FLOAT);
+        CreateProbeAtlas(s_ProbesDistance, L"Probes Distance", grid, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32G32_FLOAT);
+        CreateProbeAtlas(s_ProbesTexelDistance, L"Probes Texel Distance", grid, s_DistanceTexelsPerSideSetting, DXGI_FORMAT_R32_FLOAT);
         s_Grid = grid;
         s_UniformRaysPerProbe = settings.uniformRaysPerProbe;
         s_GuidedRaysPerProbe = settings.guidedRaysPerProbe;
-        s_DistanceTexelsPerSide = settings.distanceTexelsPerSide;
+        s_DistanceTexelsPerSide = s_DistanceTexelsPerSideSetting;
         s_WeightedRayDirections.Create(L"Probe Weighted Ray Directions", GetRaysPerProbe(), GetProbeCount(grid), 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
         s_RaySamples.Create(L"Probe Ray Samples", GetRaysPerProbe(), GetProbeCount(grid), 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
         s_RayBackFaces.Create(L"Probe Ray Back Faces", GetRaysPerProbe(), GetProbeCount(grid), 1, DXGI_FORMAT_R8_UNORM);

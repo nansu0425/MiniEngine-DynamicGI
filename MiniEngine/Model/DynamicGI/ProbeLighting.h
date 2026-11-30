@@ -23,7 +23,6 @@ namespace ProbeLighting
         SpikeLimit::Settings spikeLimit;
         bool randomRayRotation = true;
         float distanceSharpness = 1.0f;
-        uint32_t distanceTexelsPerSide = 8;
         float backFaceDistanceScale = 0.2f;
         ProbeWeighting::Settings weighting;
         ProbeRelocation::Settings relocation;

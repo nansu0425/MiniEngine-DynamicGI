@@ -365,7 +365,7 @@ namespace
         ImGui::SetItemTooltip("What the raster writes for the opaque surfaces. Lit adds the emission, the directional light and the indirect light. "
             "Indirect Irradiance shows the probe irradiance from the shading normal, the same way Show Probes does, and needs the Probe source. "
             "Indirect Radiance shows the indirect light reflected toward the camera only. "
-            "Indirect Specular shows the part of it the Ray Traced Specular of the Dynamic GI Volume adds, and needs the Probe source. Without indirect light these views are black.");
+            "Indirect Specular shows the part of it the Ray Traced Specular of Engine Tuning adds, and needs the Probe source. Without indirect light these views are black.");
     }
 
     const char* kRelocationResultKeys[] = { "not_moved", "back_face_push", "front_face_push", "blocked" };
@@ -896,7 +896,7 @@ namespace
         else if (FindProbeVolume() != nullptr)
         {
             ProbeLighting::DescribeWorkload(report.workload);
-            if (FindDynamicGIVolume()->GetSpecular().enabled)
+            if (RayTracedSpecular::GetSettings().enabled)
                 RayTracedSpecular::DescribeWorkload(report.workload);
         }
 
@@ -1244,7 +1244,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             }
             else
                 probesIndirectIrradiance = &ProbeLighting::GetProbes().irradiance;
-            const RayTracedSpecular::Settings& specular = FindDynamicGIVolume()->GetSpecular();
+            const RayTracedSpecular::Settings& specular = RayTracedSpecular::GetSettings();
             if (specular.enabled)
             {
                 RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);

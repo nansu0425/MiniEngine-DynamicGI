@@ -51,6 +51,8 @@ namespace RayTracedSpecular
     void Initialize(void);
     void Shutdown(void);
 
+    const Settings& GetSettings(void);
+
     void Reset(void);
     uint32_t GetHistoryClears(void);
 

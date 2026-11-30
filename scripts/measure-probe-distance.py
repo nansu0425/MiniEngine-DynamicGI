@@ -18,6 +18,8 @@ PLOT_SCRIPT = Path(__file__).resolve().parent / 'plot-probe-distance.py'
 
 DEBUG_SECTION = 'Dynamic GI Debug'
 VOLUME = 'Dynamic GI Volume'
+TUNING_SECTION = 'Engine Tuning'
+DISTANCE_TEXELS_PER_SIDE_KEY = 'Dynamic GI/Probes/Distance Texels per Side'
 BASE_DEBUG = {'Indirect': 'Probe', 'Pause Updates': 0, 'Show Probes': 0}
 BASE_VOLUME = {'Visibility': 'Chebyshev', 'Hysteresis': 0.95, 'Probes X': 16, 'Probes Y': 8, 'Probes Z': 8}
 
@@ -41,6 +43,10 @@ def set_debug(session, settings):
 
 def set_volume(session, settings):
     session.ask_ok(f'editor set {VOLUME}: ' + assignments(settings))
+
+
+def set_tuning(session, settings):
+    session.ask_ok(f'settings set {TUNING_SECTION}: ' + assignments(settings))
 
 
 def probe_updates(session):
@@ -67,7 +73,8 @@ def tile_interior(atlas, texels_per_side):
 
 def measure_combination(session, texels_per_side, rays_per_probe, sharpness, folder):
     name = f'n{texels_per_side}-r{rays_per_probe}-s{sharpness}'
-    set_volume(session, {'Distance Texels per Side': texels_per_side, 'Rays per Probe': rays_per_probe, 'Distance Sharpness': sharpness})
+    set_tuning(session, {DISTANCE_TEXELS_PER_SIDE_KEY: texels_per_side})
+    set_volume(session, {'Rays per Probe': rays_per_probe, 'Distance Sharpness': sharpness})
     wait_for_updates(session, CONVERGENCE_UPDATES)
 
     trace_ms = float(session.ask_ok(f'profile Probe Trace frames={PROFILE_FRAMES}', timeout=WAIT_TIMEOUT)['gpu_ms']['mean'])
