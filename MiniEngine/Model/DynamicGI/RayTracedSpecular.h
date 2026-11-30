@@ -9,6 +9,15 @@ class ComputeContext;
 
 namespace RayTracedSpecular
 {
+    struct NeighborRayReuse
+    {
+        bool enabled = true;
+        uint32_t samples = 8;
+        uint32_t radius = 4;
+        float maxPlaneDistance = 0.01f;
+        float minNormalCosine = 0.9f;
+    };
+
     struct Settings
     {
         bool enabled = false;
@@ -17,6 +26,7 @@ namespace RayTracedSpecular
         uint32_t maxAccumulatedFrames = 16;
         float historyMaxPlaneDistance = 0.01f;
         float historyMinNormalCosine = 0.9f;
+        NeighborRayReuse reuse;
     };
 
     const uint32_t kNumHistories = 2;
@@ -29,6 +39,7 @@ namespace RayTracedSpecular
 
     void Trace(ComputeContext& context, const Settings& settings, const ProbeLighting::Probes& probes, const ProbeWeighting::Settings& weighting,
         const GIFrameInputs& inputs, uint32_t width, uint32_t height);
+    void Resolve(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
     void Accumulate(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
 
     ColorBuffer& GetDemodulatedSpecularRadiance(void);

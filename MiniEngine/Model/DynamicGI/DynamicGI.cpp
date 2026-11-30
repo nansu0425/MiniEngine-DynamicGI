@@ -1245,6 +1245,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
             if (specular.enabled)
             {
                 RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
+                RayTracedSpecular::Resolve(context, specular, inputs, width, height);
                 RayTracedSpecular::Accumulate(context, specular, inputs, width, height);
                 ColorBuffer& accumulatedDemodulatedRadiance = RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance();
                 context.TransitionResource(accumulatedDemodulatedRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);

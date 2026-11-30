@@ -14,4 +14,14 @@ bool LoadGBuffer(uint2 pixel, out RasterSurface surface)
     return DecodeGBuffer(targets, surface);
 }
 
+float3 LoadGBufferPosition(uint2 pixel)
+{
+    return DecodeGBufferPosition(GBufferTextures[kGBufferPositionTarget][pixel]);
+}
+
+float3 LoadGBufferGeometryNormal(uint2 pixel)
+{
+    return DecodeGBufferGeometryNormal(GBufferTextures[kGBufferGeometryNormalTarget][pixel]);
+}
+
 #endif

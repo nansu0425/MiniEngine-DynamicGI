@@ -29,6 +29,8 @@ namespace
     constexpr float kMinPushScale = 1.0f;
     constexpr float kMaxPushScale = 2.0f;
     constexpr uint32_t kMaxAccumulatedSpecularFrames = 64;
+    constexpr uint32_t kMaxReuseSamples = 16;
+    constexpr uint32_t kMaxReuseRadius = 32;
 
     const char* kVisibilityNames[] = { "None", "Shadow Ray", "Chebyshev" };
     const char* kFacingNormalNames[] = { "Geometry", "Shading" };
@@ -77,6 +79,11 @@ namespace
         settings.maxAccumulatedFrames = std::max(1u, std::min(settings.maxAccumulatedFrames, kMaxAccumulatedSpecularFrames));
         settings.historyMaxPlaneDistance = std::max(0.0f, std::min(settings.historyMaxPlaneDistance, 1.0f));
         settings.historyMinNormalCosine = std::max(0.0f, std::min(settings.historyMinNormalCosine, 1.0f));
+        RayTracedSpecular::NeighborRayReuse& reuse = settings.reuse;
+        reuse.samples = std::max(1u, std::min(reuse.samples, kMaxReuseSamples));
+        reuse.radius = std::max(1u, std::min(reuse.radius, kMaxReuseRadius));
+        reuse.maxPlaneDistance = std::max(0.0f, std::min(reuse.maxPlaneDistance, 1.0f));
+        reuse.minNormalCosine = std::max(0.0f, std::min(reuse.minNormalCosine, 1.0f));
         return settings;
     }
 
@@ -212,12 +219,36 @@ namespace
             "or halfway to what lies behind it if that is nearer. A probe the move would take beyond Max Probe Offset stays. 0 moves none.");
     }
 
+    void ShowReuseSettings(RayTracedSpecular::NeighborRayReuse& reuse)
+    {
+        ImGui::Checkbox("Reuse Neighbor Rays", &reuse.enabled);
+        ImGui::SetItemTooltip("Lights each pixel with its own ray and the rays of nearby pixels on the same surface. "
+            "Each ray counts by how much the pixel's specular lobe reflects from the direction toward the point the ray hit, over the probability "
+            "its own pixel picked the ray with, so a bright point one ray hit spreads over the pixels around it. "
+            "Off, each pixel takes its own ray alone.");
+        ImGui::BeginDisabled(!reuse.enabled);
+        const uint32_t step = 1;
+        ImGui::InputScalar("Reuse Samples", ImGuiDataType_U32, &reuse.samples, &step);
+        ImGui::SetItemTooltip("Rays each pixel takes, its own ray included. The others come from pixels spread in a spiral within Reuse Radius, "
+            "turned by a new random angle for each pixel every frame. 1 takes the pixel's own ray alone.");
+        ImGui::InputScalar("Reuse Radius", ImGuiDataType_U32, &reuse.radius, &step);
+        ImGui::SetItemTooltip("Farthest a pixel whose ray is taken may be, in pixels.");
+        ImGui::DragFloat("Reuse Max Plane Distance", &reuse.maxPlaneDistance, 0.0005f, 0.0f, 1.0f, "%.4f");
+        ImGui::SetItemTooltip("A pixel takes the ray of a nearby pixel only if that pixel's surface lies closer than this to the plane of the pixel's surface, "
+            "as a fraction of the distance from the camera to the surface. 0 takes no ray but the pixel's own.");
+        ImGui::SliderFloat("Reuse Min Normal Cosine", &reuse.minNormalCosine, 0.0f, 1.0f);
+        ImGui::SetItemTooltip("A pixel takes the ray of a nearby pixel only if the cosine between the geometry normals of the two pixels' surfaces "
+            "is above this. 1 takes no ray but the pixel's own.");
+        ImGui::EndDisabled();
+    }
+
     void ShowSpecularSettings(RayTracedSpecular::Settings& specular)
     {
         ImGui::Checkbox("Ray Traced Specular", &specular.enabled);
         ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from one ray traced from each pixel every frame "
             "or, on rough pixels, from the probe irradiance, while the Indirect of the Dynamic GI Debug panel is Probe. The probes give the diffuse lobe and the points the rays hit. "
-            "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames. No spatial filter is applied.");
+            "While Reuse Neighbor Rays is on, each pixel also takes the rays of nearby pixels on the same surface. "
+            "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames.");
         ImGui::BeginDisabled(!specular.enabled);
         const uint32_t step = 1;
         ImGui::SliderFloat("Trace Below Roughness", &specular.traceBelowRoughness, 0.0f, 1.0f);
@@ -237,6 +268,7 @@ namespace
         ImGui::SliderFloat("History Min Normal Cosine", &specular.historyMinNormalCosine, 0.0f, 1.0f);
         ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the cosine between the geometry normals of the point "
             "and of the pixel's surface is above this. 1 keeps nothing, so no frames are accumulated.");
+        ShowReuseSettings(specular.reuse);
         ImGui::EndDisabled();
     }
 }
@@ -247,7 +279,8 @@ DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox(
         "Weight Crush Threshold", "Facing Weight", "Min Facing Weight", "Facing Normal", "Probe Classification", "Max Back Face Ratio",
         "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
         "Ray Traced Specular", "Trace Below Roughness", "Probe Above Roughness",
-        "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine" }),
+        "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine",
+        "Reuse Neighbor Rays", "Reuse Samples", "Reuse Radius", "Reuse Max Plane Distance", "Reuse Min Normal Cosine" }),
     m_FindModelBounds(std::move(findModelBounds))
 {
 }
@@ -311,6 +344,11 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Max Accumulated Frames"] = std::to_string(m_Specular.maxAccumulatedFrames);
     values["History Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.historyMaxPlaneDistance);
     values["History Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.historyMinNormalCosine);
+    values["Reuse Neighbor Rays"] = SettingValues::FormatFlag(m_Specular.reuse.enabled);
+    values["Reuse Samples"] = std::to_string(m_Specular.reuse.samples);
+    values["Reuse Radius"] = std::to_string(m_Specular.reuse.radius);
+    values["Reuse Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.reuse.maxPlaneDistance);
+    values["Reuse Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.reuse.minNormalCosine);
 }
 
 void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
@@ -361,6 +399,11 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadUInt(values, "Max Accumulated Frames", specular.maxAccumulatedFrames);
     SettingValues::ReadFloat(values, "History Max Plane Distance", specular.historyMaxPlaneDistance);
     SettingValues::ReadFloat(values, "History Min Normal Cosine", specular.historyMinNormalCosine);
+    SettingValues::ReadFlag(values, "Reuse Neighbor Rays", specular.reuse.enabled);
+    SettingValues::ReadUInt(values, "Reuse Samples", specular.reuse.samples);
+    SettingValues::ReadUInt(values, "Reuse Radius", specular.reuse.radius);
+    SettingValues::ReadFloat(values, "Reuse Max Plane Distance", specular.reuse.maxPlaneDistance);
+    SettingValues::ReadFloat(values, "Reuse Min Normal Cosine", specular.reuse.minNormalCosine);
     SetSpecular(specular);
 }
 

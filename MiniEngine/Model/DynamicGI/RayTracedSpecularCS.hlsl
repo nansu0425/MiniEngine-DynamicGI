@@ -5,7 +5,6 @@
 #include "Model/Raytracing/SurfaceRay.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/Random.hlsli"
-#include "Core/Shaders/SpecularDemodulation.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
 cbuffer Constants : register(b0)
@@ -28,9 +27,8 @@ Texture2D<float4> ProbesOffset : register(t9);
 Texture2D<float> ShadowMap : register(t10);
 SamplerComparisonState ShadowMapSampler : register(s0);
 SamplerState LinearClamp : register(s1);
-RWTexture2D<float4> DemodulatedSpecularRadiance : register(u0);
-RWTexture2D<float4> SpecularRaySamples : register(u1);
-RWTexture2D<float4> SpecularRayDirections : register(u2);
+RWTexture2D<float4> SpecularRaySamples : register(u0);
+RWTexture2D<float4> SpecularRayDirections : register(u1);
 
 struct SpecularRaySample
 {
@@ -83,7 +81,6 @@ void main(uint2 DTid : SV_DispatchThreadID)
     RasterSurface surface;
     if (!LoadGBuffer(DTid, surface) || UsesOnlyProbeSpecular(RoughnessThresholds, surface.roughness))
     {
-        DemodulatedSpecularRadiance[DTid] = 0.0;
         SpecularRaySamples[DTid] = 0.0;
         SpecularRayDirections[DTid] = 0.0;
         return;
@@ -97,9 +94,6 @@ void main(uint2 DTid : SV_DispatchThreadID)
 
     Random random = MakeRandom(Seed, DTid, 0);
     const SpecularRay specularRay = SampleSpecularRay(brdf, surface, probes, random);
-    const float3 estimate = specularRay.reflection.weight * specularRay.sample.radiance;
-    DemodulatedSpecularRadiance[DTid] = float4(all(isfinite(estimate)) ? estimate / GetSpecularDemodulationAlbedo(brdf) : 0.0, 0.0);
-
     const bool hasRaySample = specularRay.reflection.pdf > 0.0 && all(isfinite(specularRay.sample.radiance));
     SpecularRaySamples[DTid] = hasRaySample ? float4(specularRay.sample.radiance, specularRay.sample.hitDistance) : 0.0;
     SpecularRayDirections[DTid] = hasRaySample ? float4(specularRay.reflection.direction, specularRay.reflection.pdf) : 0.0;

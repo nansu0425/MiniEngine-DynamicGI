@@ -14,6 +14,7 @@
 #include "Core/Graphics/GraphicsCommon.h"
 
 #include "Output/Model/CompiledShaders/RayTracedSpecularCS.h"
+#include "Output/Model/CompiledShaders/RayTracedSpecularResolveCS.h"
 #include "Output/Model/CompiledShaders/RayTracedSpecularAccumulationCS.h"
 
 #include <format>
@@ -25,10 +26,16 @@ namespace
 {
     enum RootParameter { kConstants, kScene, kInputs = kScene + RaytracingScene::kNumRootParameters, kOutputs, kNumRootParameters };
     const uint32_t kNumInputs = kNumGBufferTargets + 5;
-    const uint32_t kNumOutputs = 3;
+    const uint32_t kNumOutputs = 2;
     RootSignature s_RootSignature;
     const wchar_t kTraceScope[] = L"Ray Traced Specular";
     ComputePSO s_TracePSO(kTraceScope);
+
+    enum ResolveRootParameter { kResolveConstants, kResolveInputs, kResolveOutputs, kNumResolveRootParameters };
+    const uint32_t kNumResolveInputs = kNumGBufferTargets + 2;
+    RootSignature s_ResolveRootSignature;
+    const wchar_t kResolveScope[] = L"Ray Traced Specular Resolve";
+    ComputePSO s_ResolvePSO(kResolveScope);
 
     enum AccumulationRootParameter { kAccumulationConstants, kAccumulationInputs, kAccumulationOutputs, kNumAccumulationRootParameters };
     const uint32_t kNumAccumulationInputs = kNumGBufferTargets + 3;
@@ -47,6 +54,8 @@ namespace
     ColorBuffer s_GeometryHistories[RayTracedSpecular::kNumHistories];
 
     uint32_t s_Frame = 0;
+    uint32_t s_SeedOfLastTrace = 0;
+    RayTracedSpecular::NeighborRayReuse s_ReuseOfLastFrame;
     uint32_t s_MaxAccumulatedFramesOfLastFrame = 0;
 
     struct HistoryCamera
@@ -81,6 +90,25 @@ namespace
         float minNormalCosine;
     };
 
+    __declspec(align(16)) struct NeighborRayReuseConstants
+    {
+        uint32_t enabled;
+        uint32_t samples;
+        float radius;
+        SameSurfaceThresholds sameSurface;
+    };
+
+    __declspec(align(16)) struct ResolveConstants
+    {
+        XMFLOAT3 viewerPos;
+        uint32_t width;
+        uint32_t height;
+        uint32_t seed;
+        NeighborRayReuseConstants reuse;
+        float traceBelowRoughness;
+        float probeAboveRoughness;
+    };
+
     __declspec(align(16)) struct AccumulationConstants
     {
         Matrix4 viewProj;
@@ -98,13 +126,26 @@ namespace
 
     void FitTraceOutputsTo(uint32_t width, uint32_t height)
     {
+        if (s_SpecularRaySamples.GetWidth() == width && s_SpecularRaySamples.GetHeight() == height)
+            return;
+
+        g_CommandManager.IdleGPU();
+        s_SpecularRaySamples.Create(L"Ray Traced Specular Ray Samples", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_SpecularRayDirections.Create(L"Ray Traced Specular Ray Directions", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+    }
+
+    void FitResolveOutputTo(uint32_t width, uint32_t height)
+    {
         if (s_DemodulatedSpecularRadiance.GetWidth() == width && s_DemodulatedSpecularRadiance.GetHeight() == height)
             return;
 
         g_CommandManager.IdleGPU();
         s_DemodulatedSpecularRadiance.Create(L"Ray Traced Specular Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        s_SpecularRaySamples.Create(L"Ray Traced Specular Ray Samples", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
-        s_SpecularRayDirections.Create(L"Ray Traced Specular Ray Directions", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+    }
+
+    NeighborRayReuseConstants DescribeReuseConstants(const RayTracedSpecular::NeighborRayReuse& reuse)
+    {
+        return { reuse.enabled ? 1u : 0u, reuse.samples, (float)reuse.radius, { reuse.maxPlaneDistance, reuse.minNormalCosine } };
     }
 
     void FitAccumulationTo(uint32_t width, uint32_t height)
@@ -147,6 +188,16 @@ void RayTracedSpecular::Initialize(void)
     s_TracePSO.SetRootSignature(s_RootSignature);
     s_TracePSO.SetComputeShader(g_pRayTracedSpecularCS, sizeof(g_pRayTracedSpecularCS));
     s_TracePSO.Finalize();
+
+    s_ResolveRootSignature.Reset(kNumResolveRootParameters);
+    s_ResolveRootSignature[kResolveConstants].InitAsConstantBuffer(0);
+    s_ResolveRootSignature[kResolveInputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, kNumResolveInputs);
+    s_ResolveRootSignature[kResolveOutputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1);
+    s_ResolveRootSignature.Finalize(L"Ray Traced Specular Resolve");
+
+    s_ResolvePSO.SetRootSignature(s_ResolveRootSignature);
+    s_ResolvePSO.SetComputeShader(g_pRayTracedSpecularResolveCS, sizeof(g_pRayTracedSpecularResolveCS));
+    s_ResolvePSO.Finalize();
 
     s_AccumulationRootSignature.Reset(kNumAccumulationRootParameters);
     s_AccumulationRootSignature[kAccumulationConstants].InitAsConstantBuffer(0);
@@ -197,7 +248,8 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     XMStoreFloat3(&constants.viewerPos, inputs.camera.GetPosition());
     constants.width = width;
     constants.height = height;
-    constants.seed = s_Frame++;
+    s_SeedOfLastTrace = s_Frame++;
+    constants.seed = s_SeedOfLastTrace;
     constants.distanceTexelsPerSide = probes.distanceTexelsPerSide;
     constants.weighting = ProbeWeighting::DescribeConstants(weighting);
     constants.grid = probes.grid;
@@ -211,9 +263,8 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     s_Inputs.PointTo(kNumGBufferTargets + 2, probes.backFaceRatio, probes.backFaceRatio.GetSRV());
     s_Inputs.PointTo(kNumGBufferTargets + 3, probes.offset, probes.offset.GetSRV());
     s_Inputs.PointTo(kNumGBufferTargets + 4, inputs.shadowMap, inputs.shadowMap.GetSRV());
-    s_Outputs.PointTo(0, s_DemodulatedSpecularRadiance, s_DemodulatedSpecularRadiance.GetUAV());
-    s_Outputs.PointTo(1, s_SpecularRaySamples, s_SpecularRaySamples.GetUAV());
-    s_Outputs.PointTo(2, s_SpecularRayDirections, s_SpecularRayDirections.GetUAV());
+    s_Outputs.PointTo(0, s_SpecularRaySamples, s_SpecularRaySamples.GetUAV());
+    s_Outputs.PointTo(1, s_SpecularRayDirections, s_SpecularRayDirections.GetUAV());
 
     context.SetRootSignature(s_RootSignature);
     context.SetPipelineState(s_TracePSO);
@@ -224,13 +275,48 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     context.TransitionResource(probes.backFaceRatio, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     context.TransitionResource(probes.offset, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     context.TransitionResource(inputs.shadowMap, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    context.TransitionResource(s_DemodulatedSpecularRadiance, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     context.TransitionResource(s_SpecularRaySamples, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     context.TransitionResource(s_SpecularRayDirections, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     context.SetDynamicConstantBufferView(kConstants, sizeof(constants), &constants);
     inputs.scene.Bind(context, kScene);
     s_Inputs.Bind(context, kInputs);
     s_Outputs.Bind(context, kOutputs);
+    context.Dispatch2D(width, height);
+}
+
+void RayTracedSpecular::Resolve(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height)
+{
+    ScopedTimer _prof(kResolveScope, context);
+
+    FitResolveOutputTo(width, height);
+    s_ReuseOfLastFrame = settings.reuse;
+
+    ResolveConstants constants;
+    XMStoreFloat3(&constants.viewerPos, inputs.camera.GetPosition());
+    constants.width = width;
+    constants.height = height;
+    constants.seed = s_SeedOfLastTrace;
+    constants.reuse = DescribeReuseConstants(settings.reuse);
+    constants.traceBelowRoughness = settings.traceBelowRoughness;
+    constants.probeAboveRoughness = settings.probeAboveRoughness;
+
+    D3D12_CPU_DESCRIPTOR_HANDLE inputSRVs[kNumResolveInputs];
+    for (uint32_t i = 0; i < kNumGBufferTargets; ++i)
+        inputSRVs[i] = g_GBuffer[i].GetSRV();
+    inputSRVs[kNumGBufferTargets] = s_SpecularRaySamples.GetSRV();
+    inputSRVs[kNumGBufferTargets + 1] = s_SpecularRayDirections.GetSRV();
+    const D3D12_CPU_DESCRIPTOR_HANDLE outputUAV = s_DemodulatedSpecularRadiance.GetUAV();
+
+    context.SetRootSignature(s_ResolveRootSignature);
+    context.SetPipelineState(s_ResolvePSO);
+    for (ColorBuffer& target : g_GBuffer)
+        context.TransitionResource(target, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(s_SpecularRaySamples, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(s_SpecularRayDirections, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    context.TransitionResource(s_DemodulatedSpecularRadiance, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    context.SetDynamicConstantBufferView(kResolveConstants, sizeof(constants), &constants);
+    context.SetDynamicDescriptors(kResolveInputs, 0, kNumResolveInputs, inputSRVs);
+    context.SetDynamicDescriptors(kResolveOutputs, 0, 1, &outputUAV);
     context.Dispatch2D(width, height);
 }
 
@@ -345,6 +431,12 @@ void RayTracedSpecular::DescribeWorkload(GIProfiling::Workload& workload)
 {
     const uint64_t pixelCount = (uint64_t)s_DemodulatedSpecularRadiance.GetWidth() * s_DemodulatedSpecularRadiance.GetHeight();
     workload.passes.push_back({ kTraceScope, "ray", pixelCount });
+    workload.passes.push_back({ kResolveScope, "pixel", pixelCount });
     workload.passes.push_back({ kAccumulationScope, "pixel", pixelCount });
-    workload.conditions.push_back({ "Max Accumulated Frames", std::to_string(s_MaxAccumulatedFramesOfLastFrame) });
+    workload.conditions.insert(workload.conditions.end(), {
+        { "Reuse Neighbor Rays", s_ReuseOfLastFrame.enabled ? "on" : "off" },
+        { "Reuse Samples", std::to_string(s_ReuseOfLastFrame.samples) },
+        { "Reuse Radius", std::to_string(s_ReuseOfLastFrame.radius) },
+        { "Max Accumulated Frames", std::to_string(s_MaxAccumulatedFramesOfLastFrame) },
+    });
 }
