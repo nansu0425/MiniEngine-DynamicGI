@@ -21,7 +21,7 @@ VOLUME = 'Dynamic GI Volume'
 TUNING_SECTION = 'Engine Tuning'
 DISTANCE_TEXELS_PER_SIDE_KEY = 'Dynamic GI/Probes/Distance Texels per Side'
 BASE_DEBUG = {'Indirect': 'Probe', 'Pause Updates': 0, 'Show Probes': 0}
-BASE_VOLUME = {'Visibility': 'Chebyshev', 'Hysteresis': 0.95, 'Probes X': 16, 'Probes Y': 8, 'Probes Z': 8}
+BASE_VOLUME = {'Visibility': 'Chebyshev', 'Hysteresis': 0.95}
 
 DISTANCE_TEXELS_PER_SIDE = (8, 16)
 RAYS_PER_PROBE = (64, 128, 256)

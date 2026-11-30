@@ -15,7 +15,7 @@ namespace ProbeLighting
 {
     struct Settings
     {
-        uint32_t probeCounts[3] = { 16, 8, 8 };
+        Math::Vector3 probeSpacing = Math::Vector3(1.0f, 1.0f, 1.0f);
         uint32_t uniformRaysPerProbe = 64;
         uint32_t guidedRaysPerProbe = 0;
         uint32_t emissiveSamplesPerProbe = 0;
@@ -59,6 +59,8 @@ namespace ProbeLighting
 
     void Initialize(void);
     void Shutdown(void);
+
+    IrradianceProbeGrid DescribeGrid(const Volume& volume);
 
     void Reset(void);
     Progress GetProgress(void);

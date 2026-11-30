@@ -14,7 +14,7 @@ SCENE = baseline_scene('CornellBox.ini')
 DEBUG_SECTION = 'Dynamic GI Debug'
 VOLUME = 'Dynamic GI Volume'
 BASE_DEBUG = {'Indirect': 'Probe', 'Pause Updates': 0, 'Show Probes': 0}
-BASE_VOLUME = {'Probes X': 8, 'Probes Y': 8, 'Probes Z': 8, 'Rays per Probe': 256, 'Random Ray Rotation': 1}
+BASE_VOLUME = {'Probe Spacing': '128.000031,128.000015,128', 'Rays per Probe': 256, 'Random Ray Rotation': 1}
 
 EMISSIVE_SAMPLES_PER_PROBE = (0, 32, 64, 128, 256)
 EMISSIVE_TRACE_SCOPE = 'Probe Emissive Trace'
@@ -47,8 +47,12 @@ def measure_samples(session, samples_per_probe):
     return {scope: 0.0 if scope == EMISSIVE_TRACE_SCOPE and samples_per_probe == 0 else gpu_ms(session, scope) for scope in SCOPES}
 
 
-def format_row(today, code, machine, samples_per_probe, result):
-    probes = 'x'.join(str(BASE_VOLUME[f'Probes {axis}']) for axis in 'XYZ')
+def probe_counts(session):
+    probes = session.ask_ok('gi profile frames=1', timeout=WAIT_TIMEOUT)['conditions']['Probes']
+    return probes.split(' = ')[0].replace(' x ', 'x')
+
+
+def format_row(today, code, machine, probes, samples_per_probe, result):
     return [today, code, *machine, probes, str(BASE_VOLUME['Rays per Probe']), str(samples_per_probe), str(PROFILE_FRAMES),
             *(f'{result[scope]:.3f}' for scope in SCOPES)]
 
@@ -66,8 +70,9 @@ def measure(args):
             set_volume(session, BASE_VOLUME)
             machine = describe_machine(session)
             print(', '.join(machine), flush=True)
+            probes = probe_counts(session)
             for samples_per_probe in EMISSIVE_SAMPLES_PER_PROBE:
-                row = format_row(today, code, machine, samples_per_probe, measure_samples(session, samples_per_probe))
+                row = format_row(today, code, machine, probes, samples_per_probe, measure_samples(session, samples_per_probe))
                 print(' | '.join(row[5:]), flush=True)
                 rows.append(row)
         finally:

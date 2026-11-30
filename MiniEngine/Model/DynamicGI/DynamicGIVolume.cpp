@@ -13,7 +13,8 @@ using namespace Math;
 namespace
 {
     constexpr float kMinSize = 0.01f;
-    constexpr uint32_t kMaxProbesPerAxis = 64;
+    constexpr float kMinProbeSpacing = 0.01f;
+    constexpr float kDefaultProbeCounts[3] = { 16.0f, 8.0f, 8.0f };
     constexpr uint32_t kMaxUniformRaysPerProbe = 1024;
     constexpr uint32_t kMaxGuidedRaysPerProbe = 1024;
     constexpr uint32_t kMaxEmissiveSamplesPerProbe = 256;
@@ -40,8 +41,7 @@ namespace
 
     ProbeLighting::Settings ClampSettings(ProbeLighting::Settings settings)
     {
-        for (uint32_t& count : settings.probeCounts)
-            count = std::max(2u, std::min(count, kMaxProbesPerAxis));
+        settings.probeSpacing = Max(settings.probeSpacing, Vector3(kMinProbeSpacing));
         settings.uniformRaysPerProbe = std::max(1u, std::min(settings.uniformRaysPerProbe, kMaxUniformRaysPerProbe));
         settings.guidedRaysPerProbe = std::min(settings.guidedRaysPerProbe, kMaxGuidedRaysPerProbe);
         settings.emissiveSamplesPerProbe = std::min(settings.emissiveSamplesPerProbe, kMaxEmissiveSamplesPerProbe);
@@ -81,7 +81,7 @@ namespace
         ImGui::SetItemTooltip("Center of the volume in world units. The translate gizmo (W) moves it too.");
         const bool resized = ImGui::DragFloat3("Size", sizeValues, 1.0f, kMinSize, FLT_MAX);
         ImGui::SetItemTooltip("Extent of the volume along the world axes. The scale gizmo (R) resizes it too. "
-            "The probe counts stay, so the probe spacing follows the size.");
+            "The probe spacing stays, so the probe counts follow the size.");
         if (movedCenter || resized)
         {
             edited.bounds = MakeBounds(Vector3(centerValues[0], centerValues[1], centerValues[2]), Vector3(sizeValues[0], sizeValues[1], sizeValues[2]));
@@ -92,15 +92,21 @@ namespace
         ImGui::SetItemTooltip("Sets the volume to the bounds of the model.");
     }
 
+    void ShowProbeGrid(ProbeLighting::Volume& volume)
+    {
+        Vector3& spacing = volume.settings.probeSpacing;
+        float spacingValues[3] = { spacing.GetX(), spacing.GetY(), spacing.GetZ() };
+        if (ImGui::DragFloat3("Probe Spacing", spacingValues, 1.0f, kMinProbeSpacing, FLT_MAX))
+            spacing = Vector3(spacingValues[0], spacingValues[1], spacingValues[2]);
+        ImGui::SetItemTooltip("Distance between neighboring probes along each world axis. "
+            "Each axis gets as many probes as fit in the size of the volume, rounded up, and the grid is centered in the volume.");
+        const IrradianceProbeGrid grid = ProbeLighting::DescribeGrid(volume);
+        ImGui::Text("Probes: %u x %u x %u = %u", grid.counts[0], grid.counts[1], grid.counts[2], GetProbeCount(grid));
+    }
+
     void ShowProbeSettings(ProbeLighting::Settings& probe)
     {
         const uint32_t step = 1;
-        const char* axisNames[] = { "Probes X", "Probes Y", "Probes Z" };
-        for (uint32_t axis = 0; axis < 3; ++axis)
-        {
-            ImGui::InputScalar(axisNames[axis], ImGuiDataType_U32, &probe.probeCounts[axis], &step);
-            ImGui::SetItemTooltip("Probes along this axis of a uniform grid over the volume. Each probe sits at the center of its cell.");
-        }
         ImGui::InputScalar("Rays per Probe", ImGuiDataType_U32, &probe.uniformRaysPerProbe, &step);
         ImGui::SetItemTooltip("Rays that each probe traces on each update, spread evenly over all directions.");
         ImGui::InputScalar("Guided Rays per Probe", ImGuiDataType_U32, &probe.guidedRaysPerProbe, &step);
@@ -196,7 +202,7 @@ namespace
 }
 
 DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox()> findModelBounds)
-    : Component({ "Position", "Size", "Probes X", "Probes Y", "Probes Z", "Rays per Probe", "Guided Rays per Probe", "Emissive Samples per Probe", "Hysteresis", "Limit Spikes", "Spike Limit Sigmas", "Spike Limit Floor", "Random Ray Rotation", "Distance Sharpness",
+    : Component({ "Position", "Size", "Probe Spacing", "Rays per Probe", "Guided Rays per Probe", "Emissive Samples per Probe", "Hysteresis", "Limit Spikes", "Spike Limit Sigmas", "Spike Limit Floor", "Random Ray Rotation", "Distance Sharpness",
         "Back Face Distance Scale", "Visibility", "Self Shadow Bias", "Chebyshev Exponent",
         "Weight Crush Threshold", "Facing Weight", "Min Facing Weight", "Facing Normal", "Probe Classification", "Max Back Face Ratio",
         "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance" }),
@@ -222,9 +228,7 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Size"] = SettingValues::FormatVector(m_Volume.bounds.GetDimensions());
 
     const ProbeLighting::Settings& probe = m_Volume.settings;
-    values["Probes X"] = std::to_string(probe.probeCounts[0]);
-    values["Probes Y"] = std::to_string(probe.probeCounts[1]);
-    values["Probes Z"] = std::to_string(probe.probeCounts[2]);
+    values["Probe Spacing"] = SettingValues::FormatVector(probe.probeSpacing);
     values["Rays per Probe"] = std::to_string(probe.uniformRaysPerProbe);
     values["Guided Rays per Probe"] = std::to_string(probe.guidedRaysPerProbe);
     values["Emissive Samples per Probe"] = std::to_string(probe.emissiveSamplesPerProbe);
@@ -260,11 +264,11 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     Vector3 size = model.GetDimensions();
     ReadVector(values, "Position", center);
     ReadVector(values, "Size", size);
+    const AxisAlignedBox bounds = MakeBounds(center, size);
 
     ProbeLighting::Settings probe;
-    SettingValues::ReadUInt(values, "Probes X", probe.probeCounts[0]);
-    SettingValues::ReadUInt(values, "Probes Y", probe.probeCounts[1]);
-    SettingValues::ReadUInt(values, "Probes Z", probe.probeCounts[2]);
+    probe.probeSpacing = bounds.GetDimensions() / Vector3(kDefaultProbeCounts[0], kDefaultProbeCounts[1], kDefaultProbeCounts[2]);
+    ReadVector(values, "Probe Spacing", probe.probeSpacing);
     SettingValues::ReadUInt(values, "Rays per Probe", probe.uniformRaysPerProbe);
     SettingValues::ReadUInt(values, "Guided Rays per Probe", probe.guidedRaysPerProbe);
     SettingValues::ReadUInt(values, "Emissive Samples per Probe", probe.emissiveSamplesPerProbe);
@@ -291,7 +295,7 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadFloat(values, "Back Face Push Min Scale", probe.relocation.minPushScale);
     SettingValues::ReadFloat(values, "Min Front Face Distance", probe.relocation.minFrontFaceDistance);
 
-    SetVolume({ MakeBounds(center, size), probe });
+    SetVolume({ bounds, probe });
 
 }
 
@@ -346,6 +350,7 @@ void ShowDynamicGIVolumeDetails(DynamicGIVolumeComponent& volume)
 
     ProbeLighting::Volume edited = volume.GetVolume();
     ImGui::SeparatorText("Probes");
+    ShowProbeGrid(edited);
     ShowProbeSettings(edited.settings);
     ImGui::SeparatorText("Weighting");
     ShowWeightingSettings(edited.settings.weighting);

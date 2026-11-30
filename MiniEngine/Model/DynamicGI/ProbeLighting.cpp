@@ -201,14 +201,13 @@ namespace
         IrradianceProbeGrid grid;
     };
 
-    IrradianceProbeGrid DescribeGrid(const AxisAlignedBox& bounds, const uint32_t (&counts)[3])
+    constexpr uint32_t kMaxProbesPerAxis = 64;
+    constexpr float kProbeCountTolerance = 0.001f;
+
+    uint32_t CountProbesAlong(float dimension, float spacing)
     {
-        const Vector3 dimensions = Max(bounds.GetDimensions(), Vector3(1e-3f));
-        IrradianceProbeGrid grid = {};
-        grid.spacing = dimensions / Vector3((float)counts[0], (float)counts[1], (float)counts[2]);
-        grid.origin = bounds.GetMin() + grid.spacing * 0.5f;
-        std::copy(std::begin(counts), std::end(counts), grid.counts);
-        return grid;
+        const float count = ceilf(dimension / spacing - kProbeCountTolerance);
+        return (uint32_t)std::max(2.0f, std::min(count, (float)kMaxProbesPerAxis));
     }
 
     bool IsSamePlacement(const IrradianceProbeGrid& a, const IrradianceProbeGrid& b)
@@ -559,6 +558,20 @@ void ProbeLighting::ListResources(std::vector<GIProfiling::Resource>& resources)
     resources.push_back({ &s_ScreenIrradiance, GIProfiling::ResourceRole::kScreen });
 }
 
+IrradianceProbeGrid ProbeLighting::DescribeGrid(const Volume& volume)
+{
+    const Vector3 dimensions = Max(volume.bounds.GetDimensions(), Vector3(1e-3f));
+    const Vector3 spacing = volume.settings.probeSpacing;
+    IrradianceProbeGrid grid = {};
+    grid.counts[0] = CountProbesAlong(dimensions.GetX(), spacing.GetX());
+    grid.counts[1] = CountProbesAlong(dimensions.GetY(), spacing.GetY());
+    grid.counts[2] = CountProbesAlong(dimensions.GetZ(), spacing.GetZ());
+    const Vector3 counts((float)grid.counts[0], (float)grid.counts[1], (float)grid.counts[2]);
+    grid.spacing = spacing;
+    grid.origin = (volume.bounds.GetMin() + (dimensions - spacing * counts) * 0.5f) + spacing * 0.5f;
+    return grid;
+}
+
 void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
 {
     const uint64_t probeCount = GetProbeCount(s_Grid);
@@ -578,6 +591,7 @@ void ProbeLighting::DescribeWorkload(GIProfiling::Workload& workload)
     });
     workload.conditions.insert(workload.conditions.end(), {
         { "Probes", std::format("{} x {} x {} = {}", s_Grid.counts[0], s_Grid.counts[1], s_Grid.counts[2], probeCount) },
+        { "Probe Spacing", std::format("{} x {} x {}", (float)s_Grid.spacing.GetX(), (float)s_Grid.spacing.GetY(), (float)s_Grid.spacing.GetZ()) },
         { "Rays per Probe", std::format("{} uniform + {} guided", s_UniformRaysPerProbe, s_GuidedRaysPerProbe) },
         { "Emissive Samples per Probe", std::to_string(s_EmissiveSamplesPerProbe) },
         { "Distance Texels per Side", std::to_string(s_DistanceTexelsPerSide) },
@@ -590,7 +604,7 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
     ScopedTimer _prof(L"Probe Lighting", context);
 
     const Settings& settings = volume.settings;
-    FitProbeLayoutTo(DescribeGrid(volume.bounds, settings.probeCounts), settings);
+    FitProbeLayoutTo(DescribeGrid(volume), settings);
     FitEmissiveSamplesTo(GetProbeCount(s_Grid), settings.emissiveSamplesPerProbe);
     const std::optional<Relocation> relocation = DescribeRelocation(settings);
     if (relocation != s_RelocationOfProbes)

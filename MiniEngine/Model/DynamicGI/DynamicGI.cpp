@@ -609,7 +609,7 @@ namespace
         }
         if (ImGui::Button("Reset Probes"))
             ProbeLighting::Reset();
-        ImGui::SetItemTooltip("Clears the probes. Moving or resizing the Dynamic GI Volume, changing its probe counts, rays per probe, "
+        ImGui::SetItemTooltip("Clears the probes. Moving or resizing the Dynamic GI Volume, changing its probe spacing, rays per probe, "
             "distance texels per side or Probe Relocation settings, or changing the model also clears them.");
         ImGui::Text("Updates: %u", ProbeLighting::GetProgress().updates);
         ImGui::Checkbox("Pause Updates", &s_Settings.pauseProbeUpdates);
