@@ -27,17 +27,30 @@ GBufferTargets EncodeGBuffer(RasterSurface surface)
     return targets;
 }
 
+static const uint kGBufferPositionTarget = 0;
+static const uint kGBufferGeometryNormalTarget = 2;
+
+float3 DecodeGBufferPosition(float4 positionAndCoverage)
+{
+    return positionAndCoverage.xyz;
+}
+
+float3 DecodeGBufferGeometryNormal(float4 geometryNormalAndRoughness)
+{
+    return geometryNormalAndRoughness.xyz;
+}
+
 bool DecodeGBuffer(float4 targets[kNumGBufferTargets], out RasterSurface surface)
 {
-    surface.position = targets[0].xyz;
+    surface.position = DecodeGBufferPosition(targets[kGBufferPositionTarget]);
     surface.shadingNormal = targets[1].xyz;
     surface.metallic = targets[1].w;
-    surface.geometryNormal = targets[2].xyz;
-    surface.roughness = targets[2].w;
+    surface.geometryNormal = DecodeGBufferGeometryNormal(targets[kGBufferGeometryNormalTarget]);
+    surface.roughness = targets[kGBufferGeometryNormalTarget].w;
     surface.baseColor = targets[3];
     surface.emissive = targets[4].rgb;
     surface.vertexNormal = targets[5].xyz;
-    return targets[0].w != 0.0;
+    return targets[kGBufferPositionTarget].w != 0.0;
 }
 
 #endif
