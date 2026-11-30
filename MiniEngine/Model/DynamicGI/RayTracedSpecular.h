@@ -18,6 +18,14 @@ namespace RayTracedSpecular
         float minNormalCosine = 0.9f;
     };
 
+    struct SpatialFilter
+    {
+        bool enabled = true;
+        uint32_t levels = 4;
+        float maxPlaneDistance = 0.01f;
+        float minNormalCosine = 0.9f;
+    };
+
     struct Settings
     {
         bool enabled = false;
@@ -27,6 +35,7 @@ namespace RayTracedSpecular
         float historyMaxPlaneDistance = 0.01f;
         float historyMinNormalCosine = 0.9f;
         NeighborRayReuse reuse;
+        SpatialFilter filter;
     };
 
     const uint32_t kNumHistories = 2;
@@ -41,11 +50,16 @@ namespace RayTracedSpecular
         const GIFrameInputs& inputs, uint32_t width, uint32_t height);
     void Resolve(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
     void Accumulate(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
+    void Filter(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height);
+
+    ColorBuffer& GetDemodulatedTracedRadiance(void);
 
     ColorBuffer& GetDemodulatedSpecularRadiance(void);
     ColorBuffer& GetSpecularRaySamples(void);
     ColorBuffer& GetSpecularRayDirections(void);
     ColorBuffer& GetAccumulatedDemodulatedSpecularRadiance(void);
+    ColorBuffer& GetFilteredDemodulatedSpecularRadiance(void);
+    ColorBuffer& GetPartlyFilteredDemodulatedSpecularRadiance(void);
     ColorBuffer& GetDemodulatedRadianceHistory(uint32_t index);
     ColorBuffer& GetGeometryHistory(uint32_t index);
 

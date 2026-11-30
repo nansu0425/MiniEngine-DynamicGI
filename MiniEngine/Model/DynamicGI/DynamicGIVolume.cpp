@@ -31,6 +31,7 @@ namespace
     constexpr uint32_t kMaxAccumulatedSpecularFrames = 64;
     constexpr uint32_t kMaxReuseSamples = 16;
     constexpr uint32_t kMaxReuseRadius = 32;
+    constexpr uint32_t kMaxSpatialFilterLevels = 5;
 
     const char* kVisibilityNames[] = { "None", "Shadow Ray", "Chebyshev" };
     const char* kFacingNormalNames[] = { "Geometry", "Shading" };
@@ -84,6 +85,10 @@ namespace
         reuse.radius = std::max(1u, std::min(reuse.radius, kMaxReuseRadius));
         reuse.maxPlaneDistance = std::max(0.0f, std::min(reuse.maxPlaneDistance, 1.0f));
         reuse.minNormalCosine = std::max(0.0f, std::min(reuse.minNormalCosine, 1.0f));
+        RayTracedSpecular::SpatialFilter& filter = settings.filter;
+        filter.levels = std::max(1u, std::min(filter.levels, kMaxSpatialFilterLevels));
+        filter.maxPlaneDistance = std::max(0.0f, std::min(filter.maxPlaneDistance, 1.0f));
+        filter.minNormalCosine = std::max(0.0f, std::min(filter.minNormalCosine, 1.0f));
         return settings;
     }
 
@@ -242,13 +247,34 @@ namespace
         ImGui::EndDisabled();
     }
 
+    void ShowSpatialFilterSettings(RayTracedSpecular::SpatialFilter& filter)
+    {
+        ImGui::Checkbox("Spatial Filter", &filter.enabled);
+        ImGui::SetItemTooltip("Averages the light each pixel accumulated with the light of nearby pixels on the same surface before the pixel is shaded. "
+            "Each nearby pixel counts less the more its roughness differs from the pixel's. "
+            "The frames accumulated next keep the light before this average. Off, each pixel is shaded with the light it accumulated.");
+        ImGui::BeginDisabled(!filter.enabled);
+        const uint32_t step = 1;
+        ImGui::InputScalar("Spatial Filter Levels", ImGuiDataType_U32, &filter.levels, &step);
+        ImGui::SetItemTooltip("Times the average is taken, each over the 3 by 3 pixels around the pixel, 1 pixel apart the first time and twice as far apart each time after. "
+            "The light reaches 2 to the power of this, minus 1, pixels away.");
+        ImGui::DragFloat("Spatial Filter Max Plane Distance", &filter.maxPlaneDistance, 0.0005f, 0.0f, 1.0f, "%.4f");
+        ImGui::SetItemTooltip("A pixel averages in a nearby pixel only if that pixel's surface lies closer than this to the plane of the pixel's surface, "
+            "as a fraction of the distance from the camera to the surface. 0 averages in no pixel but the pixel itself.");
+        ImGui::SliderFloat("Spatial Filter Min Normal Cosine", &filter.minNormalCosine, 0.0f, 1.0f);
+        ImGui::SetItemTooltip("A pixel averages in a nearby pixel only if the cosine between the geometry normals of the two pixels' surfaces "
+            "is above this. 1 averages in no pixel but the pixel itself.");
+        ImGui::EndDisabled();
+    }
+
     void ShowSpecularSettings(RayTracedSpecular::Settings& specular)
     {
         ImGui::Checkbox("Ray Traced Specular", &specular.enabled);
         ImGui::SetItemTooltip("Adds the indirect light the specular lobe reflects, from one ray traced from each pixel every frame "
             "or, on rough pixels, from the probe irradiance, while the Indirect of the Dynamic GI Debug panel is Probe. The probes give the diffuse lobe and the points the rays hit. "
             "While Reuse Neighbor Rays is on, each pixel also takes the rays of nearby pixels on the same surface. "
-            "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames.");
+            "Each pixel averages its traced light over the frames that saw the same surface, up to Max Accumulated Frames. "
+            "While Spatial Filter is on, each pixel then averages that light with the light of nearby pixels on the same surface.");
         ImGui::BeginDisabled(!specular.enabled);
         const uint32_t step = 1;
         ImGui::SliderFloat("Trace Below Roughness", &specular.traceBelowRoughness, 0.0f, 1.0f);
@@ -269,6 +295,7 @@ namespace
         ImGui::SetItemTooltip("A pixel keeps what the last frame saw at a point only if the cosine between the geometry normals of the point "
             "and of the pixel's surface is above this. 1 keeps nothing, so no frames are accumulated.");
         ShowReuseSettings(specular.reuse);
+        ShowSpatialFilterSettings(specular.filter);
         ImGui::EndDisabled();
     }
 }
@@ -280,7 +307,8 @@ DynamicGIVolumeComponent::DynamicGIVolumeComponent(std::function<AxisAlignedBox(
         "Probe Relocation", "Relocation Iterations", "Max Probe Offset", "Back Face Push Max Scale", "Back Face Push Min Scale", "Min Front Face Distance",
         "Ray Traced Specular", "Trace Below Roughness", "Probe Above Roughness",
         "Max Accumulated Frames", "History Max Plane Distance", "History Min Normal Cosine",
-        "Reuse Neighbor Rays", "Reuse Samples", "Reuse Radius", "Reuse Max Plane Distance", "Reuse Min Normal Cosine" }),
+        "Reuse Neighbor Rays", "Reuse Samples", "Reuse Radius", "Reuse Max Plane Distance", "Reuse Min Normal Cosine",
+        "Spatial Filter", "Spatial Filter Levels", "Spatial Filter Max Plane Distance", "Spatial Filter Min Normal Cosine" }),
     m_FindModelBounds(std::move(findModelBounds))
 {
 }
@@ -349,6 +377,10 @@ void DynamicGIVolumeComponent::SaveSettings(IniFile::Values& values) const
     values["Reuse Radius"] = std::to_string(m_Specular.reuse.radius);
     values["Reuse Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.reuse.maxPlaneDistance);
     values["Reuse Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.reuse.minNormalCosine);
+    values["Spatial Filter"] = SettingValues::FormatFlag(m_Specular.filter.enabled);
+    values["Spatial Filter Levels"] = std::to_string(m_Specular.filter.levels);
+    values["Spatial Filter Max Plane Distance"] = MeasurementConditions::FormatFloat(m_Specular.filter.maxPlaneDistance);
+    values["Spatial Filter Min Normal Cosine"] = MeasurementConditions::FormatFloat(m_Specular.filter.minNormalCosine);
 }
 
 void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
@@ -404,6 +436,10 @@ void DynamicGIVolumeComponent::LoadSettings(const IniFile::Values& values)
     SettingValues::ReadUInt(values, "Reuse Radius", specular.reuse.radius);
     SettingValues::ReadFloat(values, "Reuse Max Plane Distance", specular.reuse.maxPlaneDistance);
     SettingValues::ReadFloat(values, "Reuse Min Normal Cosine", specular.reuse.minNormalCosine);
+    SettingValues::ReadFlag(values, "Spatial Filter", specular.filter.enabled);
+    SettingValues::ReadUInt(values, "Spatial Filter Levels", specular.filter.levels);
+    SettingValues::ReadFloat(values, "Spatial Filter Max Plane Distance", specular.filter.maxPlaneDistance);
+    SettingValues::ReadFloat(values, "Spatial Filter Min Normal Cosine", specular.filter.minNormalCosine);
     SetSpecular(specular);
 }
 

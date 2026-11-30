@@ -24,4 +24,9 @@ float3 LoadGBufferGeometryNormal(uint2 pixel)
     return DecodeGBufferGeometryNormal(GBufferTextures[kGBufferGeometryNormalTarget][pixel]);
 }
 
+float LoadGBufferRoughness(uint2 pixel)
+{
+    return DecodeGBufferRoughness(GBufferTextures[kGBufferGeometryNormalTarget][pixel]);
+}
+
 #endif

@@ -16,6 +16,7 @@
 #include "Output/Model/CompiledShaders/RayTracedSpecularCS.h"
 #include "Output/Model/CompiledShaders/RayTracedSpecularResolveCS.h"
 #include "Output/Model/CompiledShaders/RayTracedSpecularAccumulationCS.h"
+#include "Output/Model/CompiledShaders/RayTracedSpecularSpatialFilterCS.h"
 
 #include <format>
 
@@ -44,6 +45,12 @@ namespace
     const wchar_t kAccumulationScope[] = L"Ray Traced Specular Accumulation";
     ComputePSO s_AccumulationPSO(kAccumulationScope);
 
+    enum SpatialFilterRootParameter { kSpatialFilterConstants, kSpatialFilterInputs, kSpatialFilterOutputs, kNumSpatialFilterRootParameters };
+    const uint32_t kNumSpatialFilterInputs = kNumGBufferTargets + 1;
+    RootSignature s_SpatialFilterRootSignature;
+    const wchar_t kSpatialFilterScope[] = L"Ray Traced Specular Spatial Filter";
+    ComputePSO s_SpatialFilterPSO(kSpatialFilterScope);
+
     SceneHeapTable s_Inputs;
     SceneHeapTable s_Outputs;
     ColorBuffer s_DemodulatedSpecularRadiance;
@@ -52,11 +59,14 @@ namespace
     ColorBuffer s_AccumulatedDemodulatedSpecularRadiance;
     ColorBuffer s_DemodulatedRadianceHistories[RayTracedSpecular::kNumHistories];
     ColorBuffer s_GeometryHistories[RayTracedSpecular::kNumHistories];
+    ColorBuffer s_FilteredDemodulatedSpecularRadiance;
+    ColorBuffer s_PartlyFilteredDemodulatedSpecularRadiance;
 
     uint32_t s_Frame = 0;
     uint32_t s_SeedOfLastTrace = 0;
     RayTracedSpecular::NeighborRayReuse s_ReuseOfLastFrame;
     uint32_t s_MaxAccumulatedFramesOfLastFrame = 0;
+    RayTracedSpecular::SpatialFilter s_SpatialFilterOfLastFrame;
 
     struct HistoryCamera
     {
@@ -124,6 +134,15 @@ namespace
         uint32_t maxAccumulatedFrames;
     };
 
+    __declspec(align(16)) struct SpatialFilterConstants
+    {
+        XMFLOAT3 viewerPos;
+        uint32_t width;
+        uint32_t height;
+        uint32_t tapSpacing;
+        SameSurfaceThresholds sameSurface;
+    };
+
     void FitTraceOutputsTo(uint32_t width, uint32_t height)
     {
         if (s_SpecularRaySamples.GetWidth() == width && s_SpecularRaySamples.GetHeight() == height)
@@ -161,6 +180,21 @@ namespace
             s_GeometryHistories[i].Create(std::format(L"Ray Traced Specular Geometry History {}", i), width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
         }
         s_ResetRequested = true;
+    }
+
+    void FitSpatialFilterOutputsTo(uint32_t width, uint32_t height)
+    {
+        if (s_FilteredDemodulatedSpecularRadiance.GetWidth() == width && s_FilteredDemodulatedSpecularRadiance.GetHeight() == height)
+            return;
+
+        g_CommandManager.IdleGPU();
+        s_FilteredDemodulatedSpecularRadiance.Create(L"Ray Traced Specular Filtered Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        s_PartlyFilteredDemodulatedSpecularRadiance.Create(L"Ray Traced Specular Partly Filtered Demodulated Radiance", width, height, 1, DXGI_FORMAT_R32G32B32A32_FLOAT);
+    }
+
+    ColorBuffer& GetSpatialFilterLevelOutput(uint32_t level, uint32_t levels)
+    {
+        return (levels - 1 - level) % 2 == 0 ? s_FilteredDemodulatedSpecularRadiance : s_PartlyFilteredDemodulatedSpecularRadiance;
     }
 
     HistoryCamera DescribeHistoryCamera(const GIFrameInputs& inputs)
@@ -209,12 +243,24 @@ void RayTracedSpecular::Initialize(void)
     s_AccumulationPSO.SetComputeShader(g_pRayTracedSpecularAccumulationCS, sizeof(g_pRayTracedSpecularAccumulationCS));
     s_AccumulationPSO.Finalize();
 
+    s_SpatialFilterRootSignature.Reset(kNumSpatialFilterRootParameters);
+    s_SpatialFilterRootSignature[kSpatialFilterConstants].InitAsConstantBuffer(0);
+    s_SpatialFilterRootSignature[kSpatialFilterInputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, kNumSpatialFilterInputs);
+    s_SpatialFilterRootSignature[kSpatialFilterOutputs].InitAsDescriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1);
+    s_SpatialFilterRootSignature.Finalize(L"Ray Traced Specular Spatial Filter");
+
+    s_SpatialFilterPSO.SetRootSignature(s_SpatialFilterRootSignature);
+    s_SpatialFilterPSO.SetComputeShader(g_pRayTracedSpecularSpatialFilterCS, sizeof(g_pRayTracedSpecularSpatialFilterCS));
+    s_SpatialFilterPSO.Finalize();
+
     s_Inputs.Create(kNumInputs);
     s_Outputs.Create(kNumOutputs);
 }
 
 void RayTracedSpecular::Shutdown(void)
 {
+    s_PartlyFilteredDemodulatedSpecularRadiance.Destroy();
+    s_FilteredDemodulatedSpecularRadiance.Destroy();
     for (uint32_t i = 0; i < kNumHistories; ++i)
     {
         s_GeometryHistories[i].Destroy();
@@ -384,6 +430,53 @@ void RayTracedSpecular::Accumulate(ComputeContext& context, const Settings& sett
     s_HistoryCamera = DescribeHistoryCamera(inputs);
 }
 
+void RayTracedSpecular::Filter(ComputeContext& context, const Settings& settings, const GIFrameInputs& inputs, uint32_t width, uint32_t height)
+{
+    s_SpatialFilterOfLastFrame = settings.filter;
+    if (!settings.filter.enabled)
+        return;
+
+    ScopedTimer _prof(kSpatialFilterScope, context);
+
+    FitSpatialFilterOutputsTo(width, height);
+
+    SpatialFilterConstants constants;
+    XMStoreFloat3(&constants.viewerPos, inputs.camera.GetPosition());
+    constants.width = width;
+    constants.height = height;
+    constants.sameSurface = { settings.filter.maxPlaneDistance, settings.filter.minNormalCosine };
+
+    D3D12_CPU_DESCRIPTOR_HANDLE inputSRVs[kNumSpatialFilterInputs];
+    for (uint32_t i = 0; i < kNumGBufferTargets; ++i)
+        inputSRVs[i] = g_GBuffer[i].GetSRV();
+
+    context.SetRootSignature(s_SpatialFilterRootSignature);
+    context.SetPipelineState(s_SpatialFilterPSO);
+    for (ColorBuffer& target : g_GBuffer)
+        context.TransitionResource(target, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    ColorBuffer* input = &s_AccumulatedDemodulatedSpecularRadiance;
+    for (uint32_t level = 0; level < settings.filter.levels; ++level)
+    {
+        ColorBuffer& output = GetSpatialFilterLevelOutput(level, settings.filter.levels);
+        constants.tapSpacing = 1u << level;
+        inputSRVs[kNumGBufferTargets] = input->GetSRV();
+        const D3D12_CPU_DESCRIPTOR_HANDLE outputUAV = output.GetUAV();
+
+        context.TransitionResource(*input, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        context.TransitionResource(output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        context.SetDynamicConstantBufferView(kSpatialFilterConstants, sizeof(constants), &constants);
+        context.SetDynamicDescriptors(kSpatialFilterInputs, 0, kNumSpatialFilterInputs, inputSRVs);
+        context.SetDynamicDescriptors(kSpatialFilterOutputs, 0, 1, &outputUAV);
+        context.Dispatch2D(width, height);
+        input = &output;
+    }
+}
+
+ColorBuffer& RayTracedSpecular::GetDemodulatedTracedRadiance(void)
+{
+    return s_SpatialFilterOfLastFrame.enabled ? s_FilteredDemodulatedSpecularRadiance : s_AccumulatedDemodulatedSpecularRadiance;
+}
+
 ColorBuffer& RayTracedSpecular::GetDemodulatedSpecularRadiance(void)
 {
     return s_DemodulatedSpecularRadiance;
@@ -402,6 +495,16 @@ ColorBuffer& RayTracedSpecular::GetSpecularRayDirections(void)
 ColorBuffer& RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance(void)
 {
     return s_AccumulatedDemodulatedSpecularRadiance;
+}
+
+ColorBuffer& RayTracedSpecular::GetFilteredDemodulatedSpecularRadiance(void)
+{
+    return s_FilteredDemodulatedSpecularRadiance;
+}
+
+ColorBuffer& RayTracedSpecular::GetPartlyFilteredDemodulatedSpecularRadiance(void)
+{
+    return s_PartlyFilteredDemodulatedSpecularRadiance;
 }
 
 ColorBuffer& RayTracedSpecular::GetDemodulatedRadianceHistory(uint32_t index)
@@ -425,6 +528,8 @@ void RayTracedSpecular::ListResources(std::vector<GIProfiling::Resource>& resour
         resources.push_back({ &s_DemodulatedRadianceHistories[i], GIProfiling::ResourceRole::kScreen });
         resources.push_back({ &s_GeometryHistories[i], GIProfiling::ResourceRole::kScreen });
     }
+    resources.push_back({ &s_FilteredDemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
+    resources.push_back({ &s_PartlyFilteredDemodulatedSpecularRadiance, GIProfiling::ResourceRole::kScreen });
 }
 
 void RayTracedSpecular::DescribeWorkload(GIProfiling::Workload& workload)
@@ -433,10 +538,13 @@ void RayTracedSpecular::DescribeWorkload(GIProfiling::Workload& workload)
     workload.passes.push_back({ kTraceScope, "ray", pixelCount });
     workload.passes.push_back({ kResolveScope, "pixel", pixelCount });
     workload.passes.push_back({ kAccumulationScope, "pixel", pixelCount });
+    workload.passes.push_back({ kSpatialFilterScope, "pixel", s_SpatialFilterOfLastFrame.enabled ? pixelCount * s_SpatialFilterOfLastFrame.levels : 0 });
     workload.conditions.insert(workload.conditions.end(), {
         { "Reuse Neighbor Rays", s_ReuseOfLastFrame.enabled ? "on" : "off" },
         { "Reuse Samples", std::to_string(s_ReuseOfLastFrame.samples) },
         { "Reuse Radius", std::to_string(s_ReuseOfLastFrame.radius) },
         { "Max Accumulated Frames", std::to_string(s_MaxAccumulatedFramesOfLastFrame) },
+        { "Spatial Filter", s_SpatialFilterOfLastFrame.enabled ? "on" : "off" },
+        { "Spatial Filter Levels", std::to_string(s_SpatialFilterOfLastFrame.levels) },
     });
 }

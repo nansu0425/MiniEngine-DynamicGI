@@ -1158,6 +1158,8 @@ void DynamicGI::Initialize(void)
         TextureViewer::AddTexture(std::format("Ray Traced Specular Demodulated Radiance History {}", i), RayTracedSpecular::GetDemodulatedRadianceHistory(i));
         TextureViewer::AddTexture(std::format("Ray Traced Specular Geometry History {}", i), RayTracedSpecular::GetGeometryHistory(i));
     }
+    TextureViewer::AddTexture("Ray Traced Specular Filtered Demodulated Radiance", RayTracedSpecular::GetFilteredDemodulatedSpecularRadiance());
+    TextureViewer::AddTexture("Ray Traced Specular Partly Filtered Demodulated Radiance", RayTracedSpecular::GetPartlyFilteredDemodulatedSpecularRadiance());
 
     SceneEditor::RegisterComponentDetails<DynamicGIVolumeComponent>(ShowDynamicGIVolumeDetails);
     UserSettings::Register(kDebugPanelName, SaveSettings, LoadSettings);
@@ -1247,9 +1249,10 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
                 RayTracedSpecular::Trace(context, specular, ProbeLighting::GetProbes(), volume->settings.weighting, inputs, width, height);
                 RayTracedSpecular::Resolve(context, specular, inputs, width, height);
                 RayTracedSpecular::Accumulate(context, specular, inputs, width, height);
-                ColorBuffer& accumulatedDemodulatedRadiance = RayTracedSpecular::GetAccumulatedDemodulatedSpecularRadiance();
-                context.TransitionResource(accumulatedDemodulatedRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                indirectSpecular = { &accumulatedDemodulatedRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
+                RayTracedSpecular::Filter(context, specular, inputs, width, height);
+                ColorBuffer& demodulatedTracedRadiance = RayTracedSpecular::GetDemodulatedTracedRadiance();
+                context.TransitionResource(demodulatedTracedRadiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                indirectSpecular = { &demodulatedTracedRadiance, specular.traceBelowRoughness, specular.probeAboveRoughness };
             }
             context.TransitionResource(ProbeLighting::GetProbes().irradiance, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
