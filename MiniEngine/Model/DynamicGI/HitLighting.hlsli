@@ -6,6 +6,7 @@
 #include "Core/Shaders/SurfaceShading.hlsli"
 #include "Core/Shaders/SceneLights.hlsli"
 #include "Model/Raytracing/LocalLightReflection.hlsli"
+#include "Model/Raytracing/DirectionalLightVisibility.hlsli"
 
 struct GILights
 {
@@ -13,11 +14,14 @@ struct GILights
     float4x4 shadowMatrix;
 };
 
-float GetHitShadowMapVisibility(HitSurface surface, GILights lights, Texture2D<float> shadowMap, SamplerComparisonState shadowMapSampler)
+float GetHitDirectionalLightVisibility(HitSurface surface, GILights lights, Texture2D<float> shadowMap, SamplerComparisonState shadowMapSampler)
 {
-    const bool lit = any(lights.sceneLights.directionalLightIlluminance != 0.0);
+    if (all(lights.sceneLights.directionalLightIlluminance == 0.0))
+        return 0.0;
+    if (lights.sceneLights.directionalLightShadow == kDirectionalLightShadowRay)
+        return IsDirectionalLightVisible(surface, lights.sceneLights.directionalLightDirection) ? 1.0 : 0.0;
     const float3 shadowCoord = mul(lights.shadowMatrix, float4(surface.position, 1.0)).xyz;
-    return lit ? GetDirectionalLightVisibility(shadowMap, shadowMapSampler, shadowCoord, surface.vertexNormal, lights.sceneLights.directionalLightDirection) : 0.0;
+    return GetDirectionalLightVisibility(shadowMap, shadowMapSampler, shadowCoord, surface.vertexNormal, lights.sceneLights.directionalLightDirection);
 }
 
 float3 GetHitDirectRadiance(HitSurface surface, GltfBrdfInput brdf, GILights lights, float directionalLightVisibility)

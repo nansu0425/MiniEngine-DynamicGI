@@ -648,7 +648,7 @@ void RegisterDirectionalLight(LightComponent& light)
         "and keeps the color and intensity, as Reset Transform in the Details panel does. It is a KHR_lights_punctual directional light and goes along the local -Z of its transform. "
         "Its Type, which editor get gives and the scene file keeps, is Directional, and light set does not change it. "
         "editor set Directional Light: Enabled=0 turns it off, so it lights nothing and the shadow map is not drawn, and Enabled=1 turns it back on. "
-        "editor set Directional Light: Shadow=Ray finds whether the light reaches an opaque surface on screen with a ray toward the light, and Shadow=Map with the shadow map. "
+        "editor set Directional Light: Shadow=Ray finds whether the light reaches an opaque surface on screen and a point a Dynamic GI probe ray or specular ray hits with a ray toward the light, and Shadow=Map with the shadow map. "
         "The Point Light and Spot Light, which editor add puts in the scene, are the other types, and editor set changes them. "
         "rotation=<x>,<y>,<z>,<w> is the quaternion of the transform, as a glTF node's rotation. "
         "direction=<x>,<y>,<z> points from a surface toward the light, the local +Z, and is normalized. "
@@ -894,8 +894,9 @@ void ShowShadow(DirectionalLightShadow& shadow)
     int selected = (int)shadow;
     if (ImGui::Combo("Shadow", &selected, kDirectionalLightShadowNames, IM_ARRAYSIZE(kDirectionalLightShadowNames)))
         shadow = (DirectionalLightShadow)selected;
-    ImGui::SetItemTooltip("How the raster finds whether the light reaches an opaque surface. Map reads the shadow map, "
-        "and Ray traces a ray from the surface toward the light, so the shadow is hard. Transparent surfaces and Dynamic GI read the shadow map either way. "
+    ImGui::SetItemTooltip("How the raster finds whether the light reaches an opaque surface, and Dynamic GI a point its probe rays and specular rays hit. "
+        "Map reads the shadow map, and Ray traces a ray from the surface toward the light, so the shadow is hard. "
+        "Transparent surfaces read the shadow map, and Path Traced traces a ray, either way. "
         "The scene file keeps it as Shadow.");
 }
 
