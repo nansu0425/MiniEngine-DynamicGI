@@ -29,7 +29,7 @@ namespace
     struct CensusRequest
     {
         uint32_t id;
-        float maxBackFaceRatio;
+        ProbeVolumeList volumes;
     };
 
     struct PendingCensus
@@ -47,12 +47,6 @@ namespace
     };
 
     constexpr float kRayMissDistance = 1e30f;
-
-    __declspec(align(16)) struct CensusConstants
-    {
-        float maxBackFaceRatio;
-        IrradianceProbeGrid grid;
-    };
 
     ReadbackBuffer s_OffsetReadback;
     std::optional<PendingOffsets> s_PendingOffsets;
@@ -188,7 +182,7 @@ namespace
             return;
 
         const ProbeLighting::Probes probes = ProbeLighting::GetProbes();
-        const CensusConstants constants = { .maxBackFaceRatio = s_CensusRequest->maxBackFaceRatio, .grid = probes.grid };
+        const ProbeVolumeList& volumes = s_CensusRequest->volumes;
         ComputeContext& context = ComputeContext::Begin(L"Probe Census");
         {
             ScopedTimer _prof(L"Probe Census", context);
@@ -199,19 +193,18 @@ namespace
             context.ClearUAV(s_Census);
             context.TransitionResource(probes.backFaceRatio, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             context.TransitionResource(probes.offset, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            context.SetDynamicConstantBufferView(kCensusConstants, sizeof(constants), &constants);
+            context.SetDynamicConstantBufferView(kCensusConstants, sizeof(volumes), &volumes);
             context.SetDynamicDescriptor(kCensusInputs, 0, probes.backFaceRatio.GetSRV());
             context.SetDynamicDescriptor(kCensusInputs, 1, probes.offset.GetSRV());
             context.SetDynamicDescriptor(kCensusOutputs, 0, s_Census.GetUAV());
-            context.Dispatch1D(GetProbeCount(probes.grid), 64);
+            context.Dispatch1D(volumes.probeCount, 64);
             context.CopyBuffer(s_CensusReadback, s_Census);
         }
         s_PendingCensus = PendingCensus{ context.Finish(), {
             .id = s_CensusRequest->id,
             .updates = progress.updates,
             .resets = progress.resets,
-            .probes = GetProbeCount(probes.grid),
-            .maxBackFaceRatio = s_CensusRequest->maxBackFaceRatio,
+            .probes = volumes.probeCount,
         } };
         s_CensusRequest.reset();
     }
@@ -269,9 +262,9 @@ std::optional<ProbeReadback::ProbeRelocationReadback> ProbeReadback::FindProbeRe
     return ProbeRelocationReadback{ DirectX::XMFLOAT3(offset.x, offset.y, offset.z), (ProbeRelocation::Result)(uint32_t)offset.w };
 }
 
-uint32_t ProbeReadback::RequestCensus(float maxBackFaceRatio)
+uint32_t ProbeReadback::RequestCensus(const ProbeVolumeList& volumes)
 {
-    s_CensusRequest = CensusRequest{ ++s_LastCensusId, maxBackFaceRatio };
+    s_CensusRequest = CensusRequest{ ++s_LastCensusId, volumes };
     return s_LastCensusId;
 }
 

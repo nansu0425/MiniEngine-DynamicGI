@@ -67,12 +67,12 @@ namespace
         IrradianceProbeGrid grid;
         XMFLOAT3 cameraPosition;
         float radius;
-        uint32_t classification;
-        float maxBackFaceRatio;
         uint32_t showGuideTexelBorders;
         uint32_t highlightedProbe;
         uint32_t highlightedGuideTexel;
+        ProbeVolumeList volumes;
     };
+    static_assert(offsetof(Constants, volumes) == 144, "ProbeSphere.hlsli의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct LineConstants
     {
@@ -200,7 +200,7 @@ void ProbeVisualization::Initialize(void)
 }
 
 void ProbeVisualization::DrawSpheres(GraphicsContext& context, const Camera& camera, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor,
-    const ProbeLighting::Probes& probes, const ProbeWeighting::Settings& weighting, const Settings& settings,
+    const ProbeLighting::Probes& probes, const ProbeVolumeList& volumes, const Settings& settings,
     std::optional<GuideTexelOfProbe> highlightedGuideTexel)
 {
     ScopedTimer _prof(L"Probe Spheres", context);
@@ -210,11 +210,10 @@ void ProbeVisualization::DrawSpheres(GraphicsContext& context, const Camera& cam
     constants.grid = probes.grid;
     XMStoreFloat3(&constants.cameraPosition, camera.GetPosition());
     constants.radius = settings.radiusPerSpacing * GetShortestProbeSpacing(probes.grid);
-    constants.classification = weighting.classification ? 1u : 0u;
-    constants.maxBackFaceRatio = weighting.maxBackFaceRatio;
     constants.showGuideTexelBorders = settings.showGuideTexelBorders ? 1u : 0u;
     constants.highlightedProbe = highlightedGuideTexel ? highlightedGuideTexel->probe : kNoHighlightedGuideTexel;
     constants.highlightedGuideTexel = highlightedGuideTexel ? highlightedGuideTexel->texel : kNoHighlightedGuideTexel;
+    constants.volumes = volumes;
 
     context.SetRootSignature(s_RootSignature);
     context.SetPipelineState(s_PSO);

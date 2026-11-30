@@ -105,6 +105,7 @@
     <ClInclude Include="DynamicGI\ProbeLighting.h" />
     <ClInclude Include="DynamicGI\ProbeReadback.h" />
     <ClInclude Include="DynamicGI\ProbeRelocation.h" />
+    <ClInclude Include="DynamicGI\ProbeVolumeList.h" />
     <ClInclude Include="DynamicGI\ProbeWeighting.h" />
     <ClInclude Include="DynamicGI\SpikeLimit.h" />
     <ClInclude Include="DynamicGI\ProbeVisualization.h" />

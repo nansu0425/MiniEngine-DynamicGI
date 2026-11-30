@@ -5,12 +5,7 @@
 
 cbuffer Constants : register(b0)
 {
-    float MaxBackFaceRatio;
-    float MaxOffset;
-    float MaxPushScale;
-    float MinPushScale;
-    float MinFrontFaceDistance;
-    IrradianceProbeGrid Grid;
+    uint Iteration;
     SharedProbeRays Rays;
     ProbeVolumeList Volumes;
 };
@@ -27,7 +22,7 @@ struct NearbyFaces
     float3 closestFrontFaceDirection;
 };
 
-NearbyFaces FindNearbyFaces(ProbeRays rays, float3 origin)
+NearbyFaces FindNearbyFaces(IrradianceProbeGrid grid, ProbeRays rays, float3 origin)
 {
     uint backFaceCount = 0;
     float closestBackFaceDistance = 1e30;
@@ -40,7 +35,7 @@ NearbyFaces FindNearbyFaces(ProbeRays rays, float3 origin)
         const float3 direction = GetUniformProbeRayDirection(rays, ray);
         RayHit rayHit;
         float distance;
-        if (!TraceProbeRayHit(Grid, origin, direction, rayHit, distance))
+        if (!TraceProbeRayHit(grid, origin, direction, rayHit, distance))
             continue;
         if (HitsSingleSidedBackFace(rayHit))
         {
@@ -61,44 +56,44 @@ NearbyFaces FindNearbyFaces(ProbeRays rays, float3 origin)
     return faces;
 }
 
-bool IsWithinMaxOffset(float3 offset)
+bool IsWithinMaxOffset(ProbeRelocation relocation, float3 offset)
 {
-    return all(abs(offset) < MaxOffset);
+    return all(abs(offset) < relocation.maxOffset);
 }
 
-float4 PushThroughClosestBackFace(float3 offset, float3 closestBackFace)
+float4 PushThroughClosestBackFace(ProbeRelocation relocation, float3 offset, float3 closestBackFace)
 {
     for (uint step = 0; step < kNumPushScales; ++step)
     {
-        const float scale = lerp(MaxPushScale, MinPushScale, (float)step / (kNumPushScales - 1));
+        const float scale = lerp(relocation.maxPushScale, relocation.minPushScale, (float)step / (kNumPushScales - 1));
         const float3 pushed = offset + closestBackFace * scale;
-        if (IsWithinMaxOffset(pushed))
+        if (IsWithinMaxOffset(relocation, pushed))
             return float4(pushed, kProbeRelocationBackFacePush);
     }
     return float4(offset, kProbeRelocationBlocked);
 }
 
-float4 KeepAwayFromClosestFrontFace(float3 position, float3 offset, NearbyFaces faces)
+float4 KeepAwayFromClosestFrontFace(ProbeVolumeConstants volume, float3 position, float3 offset, NearbyFaces faces)
 {
     const float3 away = -faces.closestFrontFaceDirection;
     RayHit rayHit;
     float freeDistance;
-    TraceProbeRayHit(Grid, position, away, rayHit, freeDistance);
-    const float pushDistance = min(MinFrontFaceDistance - faces.closestFrontFaceDistance, (freeDistance - faces.closestFrontFaceDistance) * 0.5);
+    TraceProbeRayHit(volume.grid, position, away, rayHit, freeDistance);
+    const float pushDistance = min(volume.relocation.minFrontFaceDistance - faces.closestFrontFaceDistance, (freeDistance - faces.closestFrontFaceDistance) * 0.5);
     const float3 pushed = offset + away * pushDistance;
-    if (pushDistance > 0.0 && IsWithinMaxOffset(pushed))
+    if (pushDistance > 0.0 && IsWithinMaxOffset(volume.relocation, pushed))
         return float4(pushed, kProbeRelocationFrontFacePush);
     return float4(offset, kProbeRelocationBlocked);
 }
 
-float4 RelocateProbe(ProbeRays rays, float3 gridPosition, float3 offset)
+float4 RelocateProbe(ProbeVolumeConstants volume, ProbeRays rays, float3 gridPosition, float3 offset)
 {
     const float3 position = gridPosition + offset;
-    const NearbyFaces faces = FindNearbyFaces(rays, position);
-    if (IsProbeInsideGeometry(MaxBackFaceRatio, faces.backFaceRatio))
-        return PushThroughClosestBackFace(offset, faces.closestBackFace);
-    if (faces.closestFrontFaceDistance < MinFrontFaceDistance)
-        return KeepAwayFromClosestFrontFace(position, offset, faces);
+    const NearbyFaces faces = FindNearbyFaces(volume.grid, rays, position);
+    if (IsProbeInsideGeometry(volume.maxBackFaceRatio, faces.backFaceRatio))
+        return PushThroughClosestBackFace(volume.relocation, offset, faces.closestBackFace);
+    if (faces.closestFrontFaceDistance < volume.relocation.minFrontFaceDistance)
+        return KeepAwayFromClosestFrontFace(volume, position, offset, faces);
     return float4(offset, kProbeRelocationNotMoved);
 }
 
@@ -106,10 +101,14 @@ float4 RelocateProbe(ProbeRays rays, float3 gridPosition, float3 offset)
 void main(uint3 DTid : SV_DispatchThreadID)
 {
     const uint probe = DTid.x;
-    if (probe >= GetProbeCount(Grid))
+    if (probe >= Volumes.probeCount)
+        return;
+
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
+    if (Iteration >= volume.relocation.iterations)
         return;
 
     const uint2 texel = uint2(probe, 0);
-    const ProbeRays rays = CombineProbeRays(Rays, GetVolumeOfProbe(Volumes, probe));
-    ProbesOffset[texel] = RelocateProbe(rays, GetProbeGridPosition(Grid, GetProbeCoordinate(Grid, probe)), ProbesOffset[texel].xyz);
+    const ProbeRays rays = CombineProbeRays(Rays, volume);
+    ProbesOffset[texel] = RelocateProbe(volume, rays, GetProbeGridPosition(volume.grid, GetProbeCoordinate(volume.grid, probe)), ProbesOffset[texel].xyz);
 }

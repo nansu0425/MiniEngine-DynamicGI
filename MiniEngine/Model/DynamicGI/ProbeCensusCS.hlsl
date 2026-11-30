@@ -1,10 +1,10 @@
 #include "Model/DynamicGI/ProbeClassification.hlsli"
 #include "Model/DynamicGI/ProbeRelocation.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
-    float MaxBackFaceRatio;
-    IrradianceProbeGrid Grid;
+    ProbeVolumeList Volumes;
 };
 
 Texture2D<float> ProbesBackFaceRatio : register(t0);
@@ -18,12 +18,13 @@ static const uint kFirstRelocationResultAddress = 4;
 void main(uint3 DTid : SV_DispatchThreadID)
 {
     const uint probe = DTid.x;
-    if (probe >= GetProbeCount(Grid))
+    if (probe >= Volumes.probeCount)
         return;
 
-    const uint3 coordinate = GetProbeCoordinate(Grid, probe);
-    if (IsProbeInsideGeometry(MaxBackFaceRatio, GetProbeBackFaceRatio(ProbesBackFaceRatio, Grid, coordinate)))
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, probe);
+    const uint3 coordinate = GetProbeCoordinate(volume.grid, probe);
+    if (IsProbeInsideGeometry(volume.maxBackFaceRatio, GetProbeBackFaceRatio(ProbesBackFaceRatio, volume.grid, coordinate)))
         Census.InterlockedAdd(kInsideGeometryAddress, 1);
-    const uint result = GetProbeRelocationResult(MakeProbePositions(Grid, ProbesOffset), coordinate);
+    const uint result = GetProbeRelocationResult(MakeProbePositions(volume.grid, ProbesOffset), coordinate);
     Census.InterlockedAdd(kFirstRelocationResultAddress + 4 * result, 1);
 }

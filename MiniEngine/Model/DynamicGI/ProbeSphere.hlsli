@@ -2,6 +2,7 @@
 #define __PROBE_SPHERE_HLSLI__
 
 #include "Core/Shaders/IrradianceProbes.hlsli"
+#include "Model/DynamicGI/ProbeVolumeList.hlsli"
 
 cbuffer Constants : register(b0)
 {
@@ -9,11 +10,10 @@ cbuffer Constants : register(b0)
     IrradianceProbeGrid Grid;
     float3 CameraPosition;
     float Radius;
-    uint Classification;
-    float MaxBackFaceRatio;
     uint ShowGuideTexelBorders;
     uint HighlightedProbe;
     uint HighlightedGuideTexel;
+    ProbeVolumeList Volumes;
 };
 
 struct ProbeQuadVertex

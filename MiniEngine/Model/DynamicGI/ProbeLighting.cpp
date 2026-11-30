@@ -117,35 +117,6 @@ namespace
         uint32_t update;
     };
 
-    __declspec(align(16)) struct ProbeVolumeConstants
-    {
-        IrradianceProbeGrid grid;
-        float blendWeight;
-        float distanceSharpness;
-        float backFaceDistanceScale;
-        uint32_t randomRayRotation;
-        uint32_t uniformRaysPerProbe;
-        uint32_t guidedRaysPerProbe;
-        uint32_t emissiveSamplesPerProbe;
-        SpikeLimit::Constants spikeLimit;
-    };
-    static_assert(sizeof(ProbeVolumeConstants) == 96, "ProbeVolumeList.hlsli의 ProbeVolumeConstants가 cbuffer 배열에서 차지하는 간격과 다르다");
-    static_assert(offsetof(ProbeVolumeConstants, blendWeight) == 48, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 blendWeight의 위치가 다르다");
-    static_assert(offsetof(ProbeVolumeConstants, randomRayRotation) == 60, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 randomRayRotation의 위치가 다르다");
-    static_assert(offsetof(ProbeVolumeConstants, uniformRaysPerProbe) == 64, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 uniformRaysPerProbe의 위치가 다르다");
-    static_assert(offsetof(ProbeVolumeConstants, emissiveSamplesPerProbe) == 72, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 emissiveSamplesPerProbe의 위치가 다르다");
-    static_assert(offsetof(ProbeVolumeConstants, spikeLimit) == 80, "ProbeVolumeList.hlsli의 ProbeVolumeConstants와 spikeLimit의 위치가 다르다");
-
-    constexpr uint32_t kMaxProbeVolumes = 8;
-
-    __declspec(align(16)) struct ProbeVolumeList
-    {
-        uint32_t volumeCount;
-        uint32_t probeCount;
-        ProbeVolumeConstants volumes[kMaxProbeVolumes];
-    };
-    static_assert(offsetof(ProbeVolumeList, volumes) == 16, "ProbeVolumeList.hlsli의 ProbeVolumeList와 volumes의 위치가 다르다");
-
     ProbeVolumeList s_Volumes = {};
 
     __declspec(align(16)) struct TraceConstants
@@ -197,20 +168,15 @@ namespace
         bool operator==(const Relocation&) const = default;
     };
 
-    std::optional<Relocation> s_RelocationOfProbes;
+    std::vector<std::optional<Relocation>> s_RelocationsOfProbes;
 
     __declspec(align(16)) struct RelocationConstants
     {
-        float maxBackFaceRatio;
-        float maxOffset;
-        float maxPushScale;
-        float minPushScale;
-        float minFrontFaceDistance;
-        IrradianceProbeGrid grid;
+        uint32_t iteration;
         SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
-    static_assert(offsetof(RelocationConstants, volumes) == 160, "ProbeRelocationCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
+    static_assert(offsetof(RelocationConstants, volumes) == 96, "ProbeRelocationCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct TexelDistanceConstants
     {
@@ -437,15 +403,11 @@ namespace
             .uniformRaysPerProbe = settings.uniformRaysPerProbe,
             .guidedRaysPerProbe = settings.guidedRaysPerProbe,
             .emissiveSamplesPerProbe = settings.emissiveSamplesPerProbe,
+            .classification = settings.weighting.classification ? 1u : 0u,
+            .maxBackFaceRatio = settings.weighting.maxBackFaceRatio,
             .spikeLimit = SpikeLimit::DescribeConstants(settings.spikeLimit, keepsOldIrradiance),
+            .relocation = ProbeRelocation::DescribeConstants(settings.relocation, GetShortestProbeSpacing(grid)),
         };
-    }
-
-    ProbeVolumeList DescribeProbeVolumes(const ProbeLighting::Settings& settings)
-    {
-        ProbeVolumeList volumes = { .volumeCount = 1, .probeCount = GetProbeCount(s_Grid) };
-        volumes.volumes[0] = DescribeProbeVolume(s_Grid, settings);
-        return volumes;
     }
 
     void TraceEmissiveSamples(ComputeContext& context, const SharedProbeEmissiveSampling& sampling, const ProbeVolumeList& volumes,
@@ -507,31 +469,36 @@ namespace
         return Relocation{ settings.relocation, settings.weighting.maxBackFaceRatio };
     }
 
-    void RelocateProbes(ComputeContext& context, const Relocation& relocation, const ProbeVolumeList& volumes, const GIFrameInputs& inputs)
+    std::vector<std::optional<Relocation>> DescribeRelocations(const ProbeLighting::Volume& volume)
+    {
+        return { DescribeRelocation(volume.settings) };
+    }
+
+    uint32_t GetMaxRelocationIterations(const ProbeVolumeList& volumes)
+    {
+        uint32_t iterations = 0;
+        for (const ProbeVolumeConstants& volume : ListVolumes(volumes))
+            iterations = std::max(iterations, volume.relocation.iterations);
+        return iterations;
+    }
+
+    void RelocateProbes(ComputeContext& context, const ProbeVolumeList& volumes, const GIFrameInputs& inputs)
     {
         ScopedTimer _prof(kRelocationScope, context);
 
-        const float shortestSpacing = GetShortestProbeSpacing(s_Grid);
-        RelocationConstants constants = {
-            .maxBackFaceRatio = relocation.maxBackFaceRatio,
-            .maxOffset = relocation.settings.maxOffset * shortestSpacing,
-            .maxPushScale = relocation.settings.maxPushScale,
-            .minPushScale = relocation.settings.minPushScale,
-            .minFrontFaceDistance = relocation.settings.minFrontFaceDistance * shortestSpacing,
-            .grid = s_Grid,
-            .volumes = volumes,
-        };
+        RelocationConstants constants = { .volumes = volumes };
         s_RelocationOutputs.PointTo(0, s_ProbesOffset, s_ProbesOffset.GetUAV());
         context.SetRootSignature(s_RelocationRootSignature);
         context.SetPipelineState(s_RelocationPSO);
         context.TransitionResource(s_ProbesOffset, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, true);
         inputs.scene.Bind(context, kRelocationScene);
         s_RelocationOutputs.Bind(context, kRelocationOutputs);
-        for (uint32_t iteration = 0; iteration < relocation.settings.iterations; ++iteration)
+        for (uint32_t iteration = 0; iteration < GetMaxRelocationIterations(volumes); ++iteration)
         {
+            constants.iteration = iteration;
             constants.rays = { .rotation = MakeRandomRotation() };
             context.SetDynamicConstantBufferView(kRelocationConstants, sizeof(constants), &constants);
-            context.Dispatch1D(GetProbeCount(s_Grid), 64);
+            context.Dispatch1D(volumes.probeCount, 64);
             context.InsertUAVBarrier(s_ProbesOffset);
         }
     }
@@ -690,6 +657,13 @@ IrradianceProbeGrid ProbeLighting::DescribeGrid(const Volume& volume)
     return grid;
 }
 
+ProbeVolumeList ProbeLighting::DescribeVolumes(const Volume& volume)
+{
+    ProbeVolumeList volumes = { .volumeCount = 1, .probeCount = GetProbeCount(s_Grid) };
+    volumes.volumes[0] = DescribeProbeVolume(s_Grid, volume.settings);
+    return volumes;
+}
+
 ProbeLighting::RayCounts ProbeLighting::GetRayCountsOfProbe(uint32_t probe)
 {
     return GetRayCounts(FindVolumeOfProbe(s_Volumes, probe));
@@ -741,13 +715,13 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
 
     const Settings& settings = volume.settings;
     FitProbeLayoutTo(DescribeGrid(volume));
-    const ProbeVolumeList volumesOfLayout = DescribeProbeVolumes(settings);
+    const ProbeVolumeList volumesOfLayout = DescribeVolumes(volume);
     FitRayBuffersTo(volumesOfLayout);
     FitEmissiveSamplesTo(volumesOfLayout);
-    const std::optional<Relocation> relocation = DescribeRelocation(settings);
-    if (relocation != s_RelocationOfProbes)
+    std::vector<std::optional<Relocation>> relocations = DescribeRelocations(volume);
+    if (relocations != s_RelocationsOfProbes)
     {
-        s_RelocationOfProbes = relocation;
+        s_RelocationsOfProbes = std::move(relocations);
         s_ResetRequested = true;
     }
     if (s_ResetRequested)
@@ -765,15 +739,15 @@ void ProbeLighting::Update(ComputeContext& context, const Volume& volume, const 
         context.ClearUAV(s_ProbesGuide);
         s_Random.seed(0);
         s_Progress.updates = 0;
-        const ProbeVolumeList volumesOfReset = DescribeProbeVolumes(settings);
-        if (relocation)
-            RelocateProbes(context, *relocation, volumesOfReset, inputs);
+        const ProbeVolumeList volumesOfReset = DescribeVolumes(volume);
+        if (GetMaxRelocationIterations(volumesOfReset) > 0)
+            RelocateProbes(context, volumesOfReset, inputs);
         MeasureTexelDistances(context, volumesOfReset, inputs);
         ++s_Progress.resets;
         s_ResetRequested = false;
     }
 
-    const ProbeVolumeList volumes = DescribeProbeVolumes(settings);
+    const ProbeVolumeList volumes = DescribeVolumes(volume);
     s_Volumes = volumes;
     const uint32_t probeCount = volumes.probeCount;
     const Matrix4 rotation = settings.randomRayRotation ? MakeRandomRotation() : Matrix4(kIdentity);

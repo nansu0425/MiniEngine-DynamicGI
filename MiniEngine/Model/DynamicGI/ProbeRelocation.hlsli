@@ -8,6 +8,15 @@ static const uint kProbeRelocationBackFacePush = 1;
 static const uint kProbeRelocationFrontFacePush = 2;
 static const uint kProbeRelocationBlocked = 3;
 
+struct ProbeRelocation
+{
+    uint iterations;
+    float maxOffset;
+    float maxPushScale;
+    float minPushScale;
+    float minFrontFaceDistance;
+};
+
 uint GetProbeRelocationResult(ProbePositions positions, uint3 coordinate)
 {
     return (uint)positions.offsets[uint2(GetProbeIndex(positions.grid, coordinate), 0)].w;

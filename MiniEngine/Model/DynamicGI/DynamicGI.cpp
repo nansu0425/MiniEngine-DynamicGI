@@ -273,7 +273,7 @@ namespace
 
     uint32_t CountProbes(void)
     {
-        return ProbeReadback::RequestCensus(FindProbeVolume()->settings.weighting.maxBackFaceRatio);
+        return ProbeReadback::RequestCensus(ProbeLighting::DescribeVolumes(*FindProbeVolume()));
     }
 
     std::optional<ProbeReadback::ProbeRelocationReadback> FindSelectedProbeRelocation(void)
@@ -377,7 +377,7 @@ namespace
             return;
         const ProbeReadback::Census& census = readback->census;
         ImGui::Text("Measured at update %u of reset %u, %u probes:", readback->updates, readback->resets, readback->probes);
-        ImGui::Text("Inside Geometry: %u (Max Back Face Ratio %.3f)", census.insideGeometry, readback->maxBackFaceRatio);
+        ImGui::Text("Inside Geometry: %u", census.insideGeometry);
         for (uint32_t result = 0; result < (uint32_t)ProbeRelocation::Result::kCount; ++result)
             ImGui::Text("%s: %u", ProbeRelocation::GetResultName((ProbeRelocation::Result)result), census.relocationResults[result]);
     }
@@ -847,7 +847,6 @@ namespace
             .Integer("updates", readback->updates)
             .Integer("resets", readback->resets)
             .Integer("probes", readback->probes)
-            .Float("max_back_face_ratio", readback->maxBackFaceRatio)
             .Integer("inside_geometry", readback->census.insideGeometry)
             .Object("relocation", relocation);
     }
@@ -1174,8 +1173,8 @@ void DynamicGI::Initialize(void)
         "The lines of the selected probe are drawn while Show Probes is on. Both reply with state gi after the next frame. "
         "probe.selected_relocation has the offset Probe Relocation moved the selected probe by and what its last iteration did, once read back after a reset. "
         "probe measure counts the probes as the Measure button does and fails unless Indirect is Probe, the scene has a Dynamic GI Volume and the probes were updated. "
-        "It replies with state gi once counted: probe.measure has the updates and resets at the count, the probe count, the Max Back Face Ratio it used, "
-        "the probes whose back face ratio averaged over the updates is above it, and the probes by what the last Probe Relocation iteration did. "
+        "It replies with state gi once counted: probe.measure has the updates and resets at the count, the probe count, "
+        "the probes whose back face ratio averaged over the updates is above the Max Back Face Ratio of their volume, and the probes by what the last Probe Relocation iteration did. "
         "pixel select inspects the surface at a client pixel, as clicking the scene off the probe spheres does while Inspect Pixel is on, "
         "and fails unless Indirect is Probe, the scene has a Dynamic GI Volume and Inspect Pixel is on. The pixel must be in the scene, not under the UI. "
         "It replies with state gi once the surface is measured: probe.pixel has the eight probes the irradiance of the surface interpolates, "
@@ -1303,7 +1302,7 @@ void DynamicGI::DrawProbes(GraphicsContext& context, const Math::Camera& camera,
     if (volume == nullptr || !s_Settings.probeSpheres.show)
         return;
 
-    ProbeVisualization::DrawSpheres(context, camera, viewport, scissor, ProbeLighting::GetProbes(), volume->settings.weighting,
+    ProbeVisualization::DrawSpheres(context, camera, viewport, scissor, ProbeLighting::GetProbes(), ProbeLighting::DescribeVolumes(*volume),
         s_Settings.probeSpheres, FindInspectedGuideTexelOfSelectedProbe());
 }
 

@@ -16,6 +16,26 @@ namespace ProbeRelocation
         bool operator==(const Settings&) const = default;
     };
 
+    __declspec(align(16)) struct Constants
+    {
+        uint32_t iterations;
+        float maxOffset;
+        float maxPushScale;
+        float minPushScale;
+        float minFrontFaceDistance;
+    };
+
+    inline Constants DescribeConstants(const Settings& settings, float shortestProbeSpacing)
+    {
+        return {
+            .iterations = settings.enabled ? settings.iterations : 0u,
+            .maxOffset = settings.maxOffset * shortestProbeSpacing,
+            .maxPushScale = settings.maxPushScale,
+            .minPushScale = settings.minPushScale,
+            .minFrontFaceDistance = settings.minFrontFaceDistance * shortestProbeSpacing,
+        };
+    }
+
     enum class Result : uint32_t { kNotMoved, kBackFacePush, kFrontFacePush, kBlocked, kCount };
 
     inline const char* GetResultName(Result result)

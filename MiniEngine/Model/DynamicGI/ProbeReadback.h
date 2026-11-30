@@ -2,6 +2,7 @@
 
 #include "Model/DynamicGI/GIProfiling.h"
 #include "Model/DynamicGI/ProbeRelocation.h"
+#include "Model/DynamicGI/ProbeVolumeList.h"
 #include "Model/Renderer/IrradianceProbeGrid.h"
 
 #include <optional>
@@ -21,7 +22,6 @@ namespace ProbeReadback
         uint32_t updates;
         uint32_t resets;
         uint32_t probes;
-        float maxBackFaceRatio;
         Census census;
     };
 
@@ -56,7 +56,7 @@ namespace ProbeReadback
     Math::Vector3 GetProbePosition(const IrradianceProbeGrid& grid, uint32_t probe);
     std::optional<ProbeRelocationReadback> FindProbeRelocation(const IrradianceProbeGrid& grid, uint32_t probe);
 
-    uint32_t RequestCensus(float maxBackFaceRatio);
+    uint32_t RequestCensus(const ProbeVolumeList& volumes);
     const std::optional<CensusReadback>& GetCensus(void);
 
     const ProbeRaysReadback* FindRaysOfLastUpdate(uint32_t probe);

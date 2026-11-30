@@ -4,6 +4,7 @@
 #include "Model/DynamicGI/GIFrameInputs.h"
 #include "Model/DynamicGI/GIProfiling.h"
 #include "Model/DynamicGI/ProbeRelocation.h"
+#include "Model/DynamicGI/ProbeVolumeList.h"
 #include "Model/DynamicGI/ProbeWeighting.h"
 #include "Model/DynamicGI/SpikeLimit.h"
 #include "Model/Renderer/IrradianceProbeGrid.h"
@@ -70,6 +71,7 @@ namespace ProbeLighting
     void Shutdown(void);
 
     IrradianceProbeGrid DescribeGrid(const Volume& volume);
+    ProbeVolumeList DescribeVolumes(const Volume& volume);
 
     void Reset(void);
     Progress GetProgress(void);

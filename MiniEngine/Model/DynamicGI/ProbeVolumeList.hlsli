@@ -3,6 +3,7 @@
 
 #include "Core/Shaders/IrradianceProbes.hlsli"
 #include "Model/DynamicGI/ProbeRays.hlsli"
+#include "Model/DynamicGI/ProbeRelocation.hlsli"
 #include "Model/DynamicGI/SpikeLimit.hlsli"
 
 static const uint kMaxProbeVolumes = 8;
@@ -17,7 +18,10 @@ struct ProbeVolumeConstants
     uint uniformRaysPerProbe;
     uint guidedRaysPerProbe;
     uint emissiveSamplesPerProbe;
+    uint classification;
+    float maxBackFaceRatio;
     SpikeLimit spikeLimit;
+    ProbeRelocation relocation;
 };
 
 struct ProbeVolumeList

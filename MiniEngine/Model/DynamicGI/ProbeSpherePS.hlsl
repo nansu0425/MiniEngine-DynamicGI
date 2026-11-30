@@ -56,7 +56,8 @@ ProbeQuadPixel main(ProbeQuadVertex vertex)
     
     // probe의 normal 방향 irradiance를 구하고, quad 뒤에 있는 교점의 depth를 구한다
     ProbeQuadPixel pixel;
-    const bool inactive = GetProbeActiveWeight(Classification, MaxBackFaceRatio, ProbesBackFaceRatio, Grid, vertex.probeCoordinate) == 0.0;
+    const ProbeVolumeConstants volume = GetVolumeOfProbe(Volumes, GetProbeIndex(Grid, vertex.probeCoordinate));
+    const bool inactive = GetProbeActiveWeight(volume.classification, volume.maxBackFaceRatio, ProbesBackFaceRatio, Grid, vertex.probeCoordinate) == 0.0;
     const float3 irradiance = SampleProbeIrradiance(ProbesIrradiance, LinearClamp, Grid, vertex.probeCoordinate, normal);
     pixel.color = inactive && dot(normal, -direction) < kInactiveRingCosine ?
         float4(1.0, 0.0, 0.0, 1.0) : float4(DrawGuideTexelBorder(irradiance, vertex.probeCoordinate, normal), 1.0);
