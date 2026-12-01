@@ -86,6 +86,7 @@
     <ClInclude Include="Raytracing\BottomLevelAS.h" />
     <ClInclude Include="Raytracing\RaytracingScene.h" />
     <ClInclude Include="Raytracing\CameraRays.h" />
+    <ClInclude Include="Raytracing\HitTextureLod.h" />
     <ClInclude Include="Raytracing\RaytracingDebugView.h" />
     <ClInclude Include="Raytracing\RaytracingView.h" />
     <ClInclude Include="Raytracing\RayPick.h" />

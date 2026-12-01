@@ -86,6 +86,13 @@ namespace
     uint32_t s_LatestHistory = 0;
     HistoryCamera s_HistoryCamera;
 
+    __declspec(align(16)) struct HitTextureLodConstants
+    {
+        HitTextureLod method;
+        float pixelConeAngle;
+        float roughnessConeAngleScale;
+    };
+
     __declspec(align(16)) struct Constants
     {
         GILights lights;
@@ -97,6 +104,7 @@ namespace
         ProbeVolumeList volumes;
         float traceBelowRoughness;
         float probeAboveRoughness;
+        HitTextureLodConstants hitTextureLod;
     };
     static_assert(offsetof(Constants, volumes) == 544, "RayTracedSpecularCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
@@ -211,6 +219,12 @@ namespace
         return { inputs.camera.GetViewProjMatrix(), DescribeCameraRays(inputs.camera, inputs.rasterViewport) };
     }
 
+    HitTextureLodConstants DescribeHitTextureLodConstants(const RayTracedSpecular::Settings& settings, const Camera& camera, uint32_t height)
+    {
+        const float pixelConeAngle = atanf(2.0f * tanf(camera.GetFOV() * 0.5f) / (float)height);
+        return { settings.hitTextureLod, pixelConeAngle, settings.roughnessConeAngleScale };
+    }
+
     bool ContinuesHistory(uint64_t frame)
     {
         return !s_ResetRequested && frame == s_LastAccumulatedFrame + 1;
@@ -220,6 +234,7 @@ namespace
     constexpr uint32_t kMaxReuseSamples = 16;
     constexpr uint32_t kMaxReuseRadius = 32;
     constexpr uint32_t kMaxSpatialFilterLevels = 5;
+    constexpr float kMaxRoughnessConeAngleScale = 2.0f;
 
     RayTracedSpecular::Settings s_Settings;
 
@@ -227,6 +242,7 @@ namespace
     {
         settings.probeAboveRoughness = std::max(0.0f, std::min(settings.probeAboveRoughness, 1.0f));
         settings.traceBelowRoughness = std::max(0.0f, std::min(settings.traceBelowRoughness, settings.probeAboveRoughness));
+        settings.roughnessConeAngleScale = std::max(0.0f, std::min(settings.roughnessConeAngleScale, kMaxRoughnessConeAngleScale));
         settings.maxAccumulatedFrames = std::max(1u, std::min(settings.maxAccumulatedFrames, kMaxAccumulatedFrames));
         settings.historyMaxPlaneDistance = std::max(0.0f, std::min(settings.historyMaxPlaneDistance, 1.0f));
         settings.historyMinNormalCosine = std::max(0.0f, std::min(settings.historyMinNormalCosine, 1.0f));
@@ -341,6 +357,20 @@ namespace
         ImGui::SetItemTooltip("Pixels from this roughness up, if above Trace Below Roughness, take their specular light from the probe irradiance alone "
             "and trace no rays. It stays at or above Trace Below Roughness.");
         TuningSection::MakeItemResettable("Probe Above Roughness");
+        int hitTextureLod = (int)specular.hitTextureLod;
+        if (ImGui::Combo("Hit Texture LOD", &hitTextureLod, kHitTextureLodNames, IM_ARRAYSIZE(kHitTextureLodNames)))
+            specular.hitTextureLod = (HitTextureLod)hitTextureLod;
+        ImGui::SetItemTooltip("Which mip of the material textures a ray reads at the point it hits. Mip0 reads the sharpest mip. "
+            "Ray Cone widens a cone from the pixel's footprint at the camera and reads the mip whose texels match the cone's width at the hit point, "
+            "given the hit triangle's texel density and the angle the ray hits it at. The cone spreads by the pixel's angle "
+            "plus Roughness Cone Angle Scale times the spread of the pixel's specular lobe. The surface is taken as flat.");
+        TuningSection::MakeItemResettable("Hit Texture LOD");
+        ImGui::BeginDisabled(specular.hitTextureLod != HitTextureLod::kRayCone);
+        ImGui::SliderFloat("Roughness Cone Angle Scale", &specular.roughnessConeAngleScale, 0.0f, kMaxRoughnessConeAngleScale);
+        ImGui::SetItemTooltip("How much a rough pixel widens the cone of its ray, in standard deviations of its specular lobe in the tangent plane of the reflected direction. "
+            "2 bounds about 68% of the lobe. Lower values blur less, as a sampled ray stays inside the lobe. 0 widens the cone by the pixel's angle alone.");
+        TuningSection::MakeItemResettable("Roughness Cone Angle Scale");
+        ImGui::EndDisabled();
         ImGui::InputScalar("Max Accumulated Frames", ImGuiDataType_U32, &specular.maxAccumulatedFrames, &step);
         ImGui::SetItemTooltip("Most frames whose traced light a pixel averages. Until a pixel has this many, every frame counts the same; "
             "after that, the newest frame counts 1 over this. 1 keeps only the current frame. "
@@ -367,6 +397,8 @@ namespace
         values["Ray Traced Specular"] = SettingValues::FormatFlag(s_Settings.enabled);
         values["Trace Below Roughness"] = MeasurementConditions::FormatFloat(s_Settings.traceBelowRoughness);
         values["Probe Above Roughness"] = MeasurementConditions::FormatFloat(s_Settings.probeAboveRoughness);
+        values["Hit Texture LOD"] = kHitTextureLodNames[(int)s_Settings.hitTextureLod];
+        values["Roughness Cone Angle Scale"] = MeasurementConditions::FormatFloat(s_Settings.roughnessConeAngleScale);
         values["Max Accumulated Frames"] = std::to_string(s_Settings.maxAccumulatedFrames);
         values["History Max Plane Distance"] = MeasurementConditions::FormatFloat(s_Settings.historyMaxPlaneDistance);
         values["History Min Normal Cosine"] = MeasurementConditions::FormatFloat(s_Settings.historyMinNormalCosine);
@@ -391,6 +423,8 @@ namespace
         SettingValues::ReadFlag(values, "Ray Traced Specular", specular.enabled);
         SettingValues::ReadFloat(values, "Trace Below Roughness", specular.traceBelowRoughness);
         SettingValues::ReadFloat(values, "Probe Above Roughness", specular.probeAboveRoughness);
+        SettingValues::ReadName(values, "Hit Texture LOD", kHitTextureLodNames, specular.hitTextureLod);
+        SettingValues::ReadFloat(values, "Roughness Cone Angle Scale", specular.roughnessConeAngleScale);
         SettingValues::ReadUInt(values, "Max Accumulated Frames", specular.maxAccumulatedFrames);
         SettingValues::ReadFloat(values, "History Max Plane Distance", specular.historyMaxPlaneDistance);
         SettingValues::ReadFloat(values, "History Min Normal Cosine", specular.historyMinNormalCosine);
@@ -511,6 +545,7 @@ void RayTracedSpecular::Trace(ComputeContext& context, const Settings& settings,
     constants.volumes = volumes;
     constants.traceBelowRoughness = settings.traceBelowRoughness;
     constants.probeAboveRoughness = settings.probeAboveRoughness;
+    constants.hitTextureLod = DescribeHitTextureLodConstants(settings, inputs.camera, height);
 
     for (uint32_t i = 0; i < kNumGBufferTargets; ++i)
         s_Inputs.PointTo(i, g_GBuffer[i], g_GBuffer[i].GetSRV());

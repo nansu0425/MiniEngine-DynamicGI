@@ -2,11 +2,19 @@
 #include "Model/DynamicGI/HitReflection.hlsli"
 #include "Model/DynamicGI/ProbeVolumeList.hlsli"
 #include "Model/Raytracing/HitSurface.hlsli"
+#include "Model/Raytracing/HitTextureLod.hlsli"
 #include "Model/Raytracing/RayHitDistance.hlsli"
 #include "Model/Raytracing/SurfaceRay.hlsli"
 #include "Core/Shaders/GltfBrdf.hlsli"
 #include "Core/Shaders/Random.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
+
+struct SpecularHitTextureLod
+{
+    uint method;
+    float pixelConeAngle;
+    float roughnessConeAngleScale;
+};
 
 cbuffer Constants : register(b0)
 {
@@ -18,6 +26,7 @@ cbuffer Constants : register(b0)
     uint DistanceTexelsPerSide;
     ProbeVolumeList Volumes;
     SpecularRoughnessThresholds RoughnessThresholds;
+    SpecularHitTextureLod HitTextureLod;
 };
 
 Texture2D<float4> ProbesIrradiance : register(t6);
@@ -44,7 +53,7 @@ ProbeIrradianceLookup GetProbeIrradianceLookupOfPoint(float3 position)
     return MakeProbeIrradianceLookup(volumeOfPoint.weighting, volume, LinearClamp);
 }
 
-SpecularRaySample TraceSpecularRay(RayDesc ray)
+SpecularRaySample TraceSpecularRay(RayDesc ray, RayCone cone)
 {
     SpecularRaySample sample;
     RayHit rayHit;
@@ -55,13 +64,21 @@ SpecularRaySample TraceSpecularRay(RayDesc ray)
         return sample;
     }
 
-    const HitSurface surface = GetHitSurface(rayHit, MakeSharpestHitRayCone());
+    const HitSurface surface = GetHitSurface(rayHit, GetHitRayCone(HitTextureLod.method, cone, ray.Direction, rayHit.t));
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -ray.Direction);
     const ProbeIrradianceLookup probes = GetProbeIrradianceLookupOfPoint(surface.position);
     const float directionalLightVisibility = GetHitDirectionalLightVisibility(surface, Lights, ShadowMap, ShadowMapSampler);
     sample.radiance = surface.emissive + GetHitReflectedRadiance(surface, brdf, Lights, directionalLightVisibility, probes);
     sample.hitDistance = rayHit.t;
     return sample;
+}
+
+RayCone DescribeReflectedRayCone(GltfBrdfInput brdf, RasterSurface surface)
+{
+    RayCone cone;
+    cone.width = HitTextureLod.pixelConeAngle * distance(ViewerPos, surface.position);
+    cone.spreadAngle = HitTextureLod.pixelConeAngle + HitTextureLod.roughnessConeAngleScale * GetGgxReflectionDeviation(brdf.alpha);
+    return cone;
 }
 
 struct SpecularRay
@@ -78,7 +95,7 @@ SpecularRay SampleSpecularRay(GltfBrdfInput brdf, RasterSurface surface, inout R
     specularRay.sample.hitDistance = 0.0;
     RayDesc ray;
     if (specularRay.reflection.pdf > 0.0 && DescribeSurfaceRay(surface.position, surface.geometryNormal, specularRay.reflection.direction, ray))
-        specularRay.sample = TraceSpecularRay(ray);
+        specularRay.sample = TraceSpecularRay(ray, DescribeReflectedRayCone(brdf, surface));
     return specularRay;
 }
 

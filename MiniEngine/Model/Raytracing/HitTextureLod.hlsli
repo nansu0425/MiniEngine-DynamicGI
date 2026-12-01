@@ -5,6 +5,8 @@
 
 static const float kSmallestNormalFloat = 1.175494351e-38;
 
+static const uint kRayConeHitTextureLod = 1;
+
 struct HitRayCone
 {
     float3 direction;
@@ -17,6 +19,29 @@ HitRayCone MakeSharpestHitRayCone(void)
     cone.direction = 0.0;
     cone.width = 0.0;
     return cone;
+}
+
+struct RayCone
+{
+    float width;
+    float spreadAngle;
+};
+
+HitRayCone GetHitRayCone(uint hitTextureLod, RayCone cone, float3 direction, float hitDistance)
+{
+    if (hitTextureLod != kRayConeHitTextureLod)
+        return MakeSharpestHitRayCone();
+
+    HitRayCone hitCone;
+    hitCone.direction = direction;
+    hitCone.width = cone.width + cone.spreadAngle * hitDistance;
+    return hitCone;
+}
+
+float GetGgxReflectionDeviation(float alpha)
+{
+    const float alphaSquared = alpha * alpha;
+    return sqrt(0.5 * alphaSquared / max(1.0 - alphaSquared, kSmallestNormalFloat));
 }
 
 struct HitTextureFootprint

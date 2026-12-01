@@ -4,6 +4,7 @@
 #include "Model/DynamicGI/GIProfiling.h"
 #include "Model/DynamicGI/ProbeLighting.h"
 #include "Model/DynamicGI/SpikeLimit.h"
+#include "Model/Raytracing/HitTextureLod.h"
 
 class ColorBuffer;
 class ComputeContext;
@@ -38,6 +39,8 @@ namespace RayTracedSpecular
         bool enabled = false;
         float traceBelowRoughness = 0.4f;
         float probeAboveRoughness = 0.6f;
+        HitTextureLod hitTextureLod = HitTextureLod::kRayCone;
+        float roughnessConeAngleScale = 0.25f;
         uint32_t maxAccumulatedFrames = 16;
         float historyMaxPlaneDistance = 0.01f;
         float historyMinNormalCosine = 0.9f;
