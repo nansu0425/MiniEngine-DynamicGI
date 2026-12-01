@@ -9,7 +9,7 @@
 #include "Model/DynamicGI/ProbeReadback.h"
 #include "Model/DynamicGI/ProbeVisualization.h"
 #include "Model/DynamicGI/RayTracedSpecular.h"
-#include "Model/DynamicGI/SelectedProbeGuide.h"
+#include "Model/DynamicGI/SelectedProbeTextures.h"
 #include "Core/App/UserSettings.h"
 #include "Core/Automation/ControlChannel.h"
 #include "Core/Editor/MeasurementConditions.h"
@@ -183,7 +183,7 @@ namespace
         const std::optional<DirectX::XMUINT2> probesGuideTexel = TextureViewer::GetInspectedTexel(ProbeLighting::GetProbes().guide);
         if (probesGuideTexel && probesGuideTexel->y == *probe)
             return ProbeVisualization::GuideTexelOfProbe{ *probe, probesGuideTexel->x };
-        const std::optional<DirectX::XMUINT2> selectedProbeGuideTexel = TextureViewer::GetInspectedTexel(SelectedProbeGuide::GetTexture());
+        const std::optional<DirectX::XMUINT2> selectedProbeGuideTexel = TextureViewer::GetInspectedTexel(SelectedProbeTextures::GetGuide());
         if (selectedProbeGuideTexel)
             return ProbeVisualization::GuideTexelOfProbe{ *probe, GetProbeGuideTexelIndexAt(*selectedProbeGuideTexel) };
         return std::nullopt;
@@ -949,7 +949,7 @@ namespace
         ProbeLighting::ListResources(report.resources);
         PathTracedLighting::ListResources(report.resources);
         RayTracedSpecular::ListResources(report.resources);
-        SelectedProbeGuide::ListResources(report.resources);
+        SelectedProbeTextures::ListResources(report.resources);
         ProbeContribution::ListResources(report.resources);
         ProbeReadback::ListResources(report.resources);
         if (s_Scene != nullptr)
@@ -1168,7 +1168,7 @@ void DynamicGI::Initialize(void)
     ProbeVisualization::Initialize();
     ProbeContribution::Initialize();
     ProbeReadback::Initialize();
-    SelectedProbeGuide::Initialize();
+    SelectedProbeTextures::Initialize();
     DynamicGIVolumeBox::Initialize();
 
     const ProbeLighting::Probes probes = ProbeLighting::GetProbes();
@@ -1182,7 +1182,7 @@ void DynamicGI::Initialize(void)
         .findMarkedRow = GetSelectedProbe,
         .describeTexel = DescribeProbesGuideTexel,
     });
-    TextureViewer::AddTexture("Selected Probe Guide", SelectedProbeGuide::GetTexture(), {
+    TextureViewer::AddTexture("Selected Probe Guide", SelectedProbeTextures::GetGuide(), {
         .describeTexel = DescribeSelectedProbeGuideTexel,
     });
     TextureViewer::AddTexture("Probe Weighted Ray Directions", probes.weightedRayDirections, {
@@ -1252,7 +1252,7 @@ void DynamicGI::Shutdown(void)
 {
     GIProfiler::Shutdown();
     UserSettings::Unregister(kDebugPanelName);
-    SelectedProbeGuide::Shutdown();
+    SelectedProbeTextures::Shutdown();
     ProbeReadback::Shutdown();
     ProbeContribution::Shutdown();
     RayTracedSpecular::Shutdown();
@@ -1363,7 +1363,7 @@ void DynamicGI::DrawProbes(GraphicsContext& context, const Math::Camera& camera,
 {
     ScopedTimer _prof(kProbeViewsScope, context);
     const std::vector<ProbeLighting::Volume> probeVolumes = ListProbeVolumes();
-    SelectedProbeGuide::Update(context.GetComputeContext(), ProbeLighting::GetProbes().guide, !probeVolumes.empty() ? GetSelectedProbe() : std::nullopt);
+    SelectedProbeTextures::Update(context.GetComputeContext(), ProbeLighting::GetProbes().guide, !probeVolumes.empty() ? GetSelectedProbe() : std::nullopt);
 
     if (probeVolumes.empty() || !s_Settings.probeSpheres.show)
         return;

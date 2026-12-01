@@ -102,7 +102,7 @@
     <ClInclude Include="DynamicGI\GIProfiling.h" />
     <ClInclude Include="DynamicGI\ProbeContribution.h" />
     <ClInclude Include="DynamicGI\ProbeGuide.h" />
-    <ClInclude Include="DynamicGI\SelectedProbeGuide.h" />
+    <ClInclude Include="DynamicGI\SelectedProbeTextures.h" />
     <ClInclude Include="DynamicGI\ProbeLighting.h" />
     <ClInclude Include="DynamicGI\ProbeReadback.h" />
     <ClInclude Include="DynamicGI\ProbeRelocation.h" />
@@ -146,7 +146,7 @@
     <ClCompile Include="DynamicGI\PathTracedLighting.cpp" />
     <ClCompile Include="DynamicGI\RayTracedSpecular.cpp" />
     <ClCompile Include="DynamicGI\ProbeContribution.cpp" />
-    <ClCompile Include="DynamicGI\SelectedProbeGuide.cpp" />
+    <ClCompile Include="DynamicGI\SelectedProbeTextures.cpp" />
     <ClCompile Include="DynamicGI\ProbeLighting.cpp" />
     <ClCompile Include="DynamicGI\ProbeReadback.cpp" />
     <ClCompile Include="DynamicGI\ProbeVisualization.cpp" />

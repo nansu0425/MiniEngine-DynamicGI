@@ -8,14 +8,14 @@
 class ColorBuffer;
 class ComputeContext;
 
-namespace SelectedProbeGuide
+namespace SelectedProbeTextures
 {
     void Initialize(void);
     void Shutdown(void);
 
     void Update(ComputeContext& context, ColorBuffer& probesGuide, std::optional<uint32_t> probe);
 
-    ColorBuffer& GetTexture(void);
+    ColorBuffer& GetGuide(void);
 
     void ListResources(std::vector<GIProfiling::Resource>& resources);
 }

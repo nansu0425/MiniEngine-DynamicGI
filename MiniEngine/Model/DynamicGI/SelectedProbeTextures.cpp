@@ -1,4 +1,4 @@
-#include "Model/DynamicGI/SelectedProbeGuide.h"
+#include "Model/DynamicGI/SelectedProbeTextures.h"
 #include "Model/DynamicGI/ProbeGuide.h"
 #include "Core/Graphics/Command/CommandContext.h"
 #include "Core/Graphics/Pipeline/PipelineState.h"
@@ -23,7 +23,7 @@ namespace
     ColorBuffer s_SelectedProbeGuide;
 }
 
-void SelectedProbeGuide::Initialize(void)
+void SelectedProbeTextures::Initialize(void)
 {
     s_RootSignature.Reset(kNumRootParameters, 0);
     s_RootSignature[kConstants].InitAsConstants(0, sizeof(Constants) / sizeof(uint32_t));
@@ -38,12 +38,12 @@ void SelectedProbeGuide::Initialize(void)
     s_SelectedProbeGuide.Create(L"Selected Probe Guide", kProbeGuideTexelsPerSide, kProbeGuideTexelsPerSide, 1, DXGI_FORMAT_R32G32_FLOAT);
 }
 
-void SelectedProbeGuide::Shutdown(void)
+void SelectedProbeTextures::Shutdown(void)
 {
     s_SelectedProbeGuide.Destroy();
 }
 
-void SelectedProbeGuide::Update(ComputeContext& context, ColorBuffer& probesGuide, std::optional<uint32_t> probe)
+void SelectedProbeTextures::Update(ComputeContext& context, ColorBuffer& probesGuide, std::optional<uint32_t> probe)
 {
     if (probesGuide.GetResource() == nullptr)
         return;
@@ -62,12 +62,12 @@ void SelectedProbeGuide::Update(ComputeContext& context, ColorBuffer& probesGuid
     context.TransitionResource(s_SelectedProbeGuide, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 }
 
-ColorBuffer& SelectedProbeGuide::GetTexture(void)
+ColorBuffer& SelectedProbeTextures::GetGuide(void)
 {
     return s_SelectedProbeGuide;
 }
 
-void SelectedProbeGuide::ListResources(std::vector<GIProfiling::Resource>& resources)
+void SelectedProbeTextures::ListResources(std::vector<GIProfiling::Resource>& resources)
 {
     resources.push_back({ &s_SelectedProbeGuide, GIProfiling::ResourceRole::kDebug });
 }
