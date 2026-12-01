@@ -1,6 +1,7 @@
 #include "Model/DynamicGI/ProbeLighting.h"
 #include "Model/DynamicGI/GILights.h"
 #include "Model/DynamicGI/ProbeGuide.h"
+#include "Model/Raytracing/HitTextureLod.h"
 #include "Model/Raytracing/RaytracingScene.h"
 #include "Model/Raytracing/SceneHeapTable.h"
 #include "Core/Graphics/GraphicsCore.h"
@@ -128,11 +129,13 @@ namespace
     __declspec(align(16)) struct TraceConstants
     {
         uint32_t distanceTexelsPerSide;
+        HitTextureLod hitTextureLod;
         SharedProbeEmissiveSampling emissiveSampling;
         GILights lights;
         SharedProbeRays rays;
         ProbeVolumeList volumes;
     };
+    static_assert(offsetof(TraceConstants, hitTextureLod) == 4, "ProbeTraceCS.hlsl의 cbuffer와 hitTextureLod의 위치가 다르다");
     static_assert(offsetof(TraceConstants, volumes) == 624, "ProbeTraceCS.hlsl의 cbuffer와 volumes의 위치가 다르다");
 
     __declspec(align(16)) struct EmissiveTraceConstants
@@ -303,6 +306,7 @@ namespace
     }
 
     uint32_t s_DistanceTexelsPerSideSetting = 8;
+    HitTextureLod s_HitTextureLod = HitTextureLod::kRayCone;
 
     uint32_t ClampDistanceTexelsPerSide(uint32_t texelsPerSide)
     {
@@ -316,16 +320,25 @@ namespace
         ImGui::SetItemTooltip("Texels along each side of a probe's octahedral distance map. The irradiance map keeps 8.");
         TuningSection::MakeItemResettable("Distance Texels per Side");
         s_DistanceTexelsPerSideSetting = ClampDistanceTexelsPerSide(s_DistanceTexelsPerSideSetting);
+        int hitTextureLod = (int)s_HitTextureLod;
+        if (ImGui::Combo("Hit Texture LOD", &hitTextureLod, kHitTextureLodNames, IM_ARRAYSIZE(kHitTextureLodNames)))
+            s_HitTextureLod = (HitTextureLod)hitTextureLod;
+        ImGui::SetItemTooltip("Which mip of the material textures a probe ray reads at the point it hits. Mip0 reads the sharpest mip. "
+            "Ray Cone gives each ray a cone from the probe whose solid angle is one over the probe's rays per solid angle in the ray's direction, "
+            "and reads the mip whose texels match the cone's width at the hit point, given the hit triangle's texel density and the angle the ray hits it at.");
+        TuningSection::MakeItemResettable("Hit Texture LOD");
     }
 
     void SaveSettings(TuningSection::Values& values)
     {
         values["Distance Texels per Side"] = std::to_string(s_DistanceTexelsPerSideSetting);
+        values["Hit Texture LOD"] = kHitTextureLodNames[(int)s_HitTextureLod];
     }
 
     void LoadSettings(const TuningSection::Values& values)
     {
         SettingValues::ReadUInt(values, "Distance Texels per Side", s_DistanceTexelsPerSideSetting);
+        SettingValues::ReadName(values, "Hit Texture LOD", kHitTextureLodNames, s_HitTextureLod);
         s_DistanceTexelsPerSideSetting = ClampDistanceTexelsPerSide(s_DistanceTexelsPerSideSetting);
     }
 
@@ -811,6 +824,7 @@ void ProbeLighting::Update(ComputeContext& context, std::span<const Volume> scen
 
         const TraceConstants constants = {
             .distanceTexelsPerSide = s_DistanceTexelsPerSide,
+            .hitTextureLod = s_HitTextureLod,
             .emissiveSampling = emissiveSampling,
             .lights = DescribeGILights(inputs),
             .rays = rays,

@@ -3,10 +3,12 @@
 #include "Model/DynamicGI/HitReflection.hlsli"
 #include "Model/DynamicGI/ProbeEmissiveSamples.hlsli"
 #include "Model/DynamicGI/ProbeVolumeList.hlsli"
+#include "Model/Raytracing/HitTextureLod.hlsli"
 
 cbuffer Constants : register(b0)
 {
     uint DistanceTexelsPerSide;
+    uint HitTextureLod;
     SharedProbeEmissiveSampling EmissiveSampling;
     GILights Lights;
     SharedProbeRays Rays;
@@ -40,7 +42,7 @@ ProbeIrradianceLookup GetProbeIrradianceLookupOfPoint(float3 position)
     return MakeProbeIrradianceLookup(volumeOfPoint.weighting, volume, LinearClamp);
 }
 
-ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, float3 origin, float3 direction)
+ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, float3 origin, float3 direction, RayCone cone)
 {
     ProbeRaySample sample;
     sample.hitsBackFace = false;
@@ -57,7 +59,7 @@ ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, float3 orig
         return sample;
     }
 
-    const HitSurface surface = GetHitSurface(rayHit, MakeSharpestHitRayCone());
+    const HitSurface surface = GetHitSurface(rayHit, GetHitRayCone(HitTextureLod, cone, direction, rayHit.t));
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -direction);
     const ProbeIrradianceLookup probes = GetProbeIrradianceLookupOfPoint(surface.position);
     const float directionalLightVisibility = GetHitDirectionalLightVisibility(surface, Lights, ShadowMap, ShadowMapSampler);
@@ -76,19 +78,39 @@ float3 GetProbeRayDirection(ProbeRays rays, uint probe, uint ray)
     return SampleProbeGuideDirection(ProbesGuide, rays, probe, ray - rays.uniformRaysPerProbe);
 }
 
-float GetProbeRayWeight(ProbeRays rays, uint probe, float3 direction)
+struct ProbeRayDensities
+{
+    float uniformRays;
+    float guidedRays;
+};
+
+ProbeRayDensities GetProbeRayDensities(ProbeRays rays, uint probe, float3 direction)
+{
+    static const float kSphereSolidAngle = 4.0 * kPi;
+    ProbeRayDensities densities;
+    // 1 solid angle에 uniform ray가 몇 개?
+    densities.uniformRays = rays.uniformRaysPerProbe / kSphereSolidAngle;
+    // 1 solid angle에 guided ray가 몇 개?
+    densities.guidedRays = rays.guidedRaysPerProbe == 0 ? 0.0 : rays.guidedRaysPerProbe * GetProbeGuideProbabilityDensity(ProbesGuide, probe, direction);
+    return densities;
+}
+
+float GetProbeRayWeight(ProbeRays rays, ProbeRayDensities densities)
 {
     if (rays.guidedRaysPerProbe == 0)
         return 1.0;
 
-    static const float kSphereSolidAngle = 4.0 * kPi;
-    // 1 solid angle에 uniform ray가 몇 개?
-    const float uniformRayDensity = rays.uniformRaysPerProbe / kSphereSolidAngle;
-    // 1 solid angle에 guided ray가 몇 개?
-    const float guidedRayDensity = rays.guidedRaysPerProbe * GetProbeGuideProbabilityDensity(ProbesGuide, probe, direction);
-    
     // uniform ray 하나가 원래 담당하던 넓이에서 현재 ray가 차지하는 비율
-    return uniformRayDensity / (uniformRayDensity + guidedRayDensity);
+    return densities.uniformRays / (densities.uniformRays + densities.guidedRays);
+}
+
+RayCone DescribeProbeRayCone(ProbeRayDensities densities)
+{
+    const float solidAnglePerRay = 1.0 / (densities.uniformRays + densities.guidedRays);
+    RayCone cone;
+    cone.width = 0.0;
+    cone.spreadAngle = 2.0 * acos(clamp(1.0 - solidAnglePerRay / (2.0 * kPi), -1.0, 1.0));
+    return cone;
 }
 
 void ClearRayBeyondVolume(uint2 raySample)
@@ -122,8 +144,9 @@ void main(uint2 DTid : SV_DispatchThreadID)
     const ProbePositions positions = MakeProbePositions(volume.grid, ProbesOffset);
     const float3 origin = GetProbePosition(positions, GetProbeCoordinate(volume.grid, probe));
     const float3 direction = GetProbeRayDirection(rays, probe, ray);
-    const ProbeRaySample sample = TraceProbeRay(GetProbeEmissiveSamplingOfVolume(EmissiveSampling, volume), origin, direction);
-    WeightedRayDirections[DTid] = float4(direction, GetProbeRayWeight(rays, probe, direction));
+    const ProbeRayDensities densities = GetProbeRayDensities(rays, probe, direction);
+    const ProbeRaySample sample = TraceProbeRay(GetProbeEmissiveSamplingOfVolume(EmissiveSampling, volume), origin, direction, DescribeProbeRayCone(densities));
+    WeightedRayDirections[DTid] = float4(direction, GetProbeRayWeight(rays, densities));
     RaySamples[DTid] = float4(sample.radiance, sample.hitDistance);
     RayBackFaces[DTid] = sample.hitsBackFace ? 1.0 : 0.0;
 }
