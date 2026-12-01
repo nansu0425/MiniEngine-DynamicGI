@@ -36,7 +36,6 @@ using namespace Graphics;
 
 namespace
 {
-    constexpr uint32_t kProbeIrradianceTexelsPerSide = 8;
     constexpr uint32_t kProbeTileBorderTexels = 1;
     constexpr uint32_t kProbeAtlasGroupSize = 8;
     constexpr uint32_t kMaxDistanceTexelsPerSide = 32;

@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+constexpr uint32_t kProbeIrradianceTexelsPerSide = 8;
+
 __declspec(align(16)) struct IrradianceProbeGrid
 {
     Math::Vector3 origin;
