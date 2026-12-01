@@ -70,7 +70,14 @@ struct MaterialConstants
 static const uint kNormalTextureFlag = 1u << 8;
 static const uint kMaterialConstantsStride = 256;
 
-// ray가 맞은 triangle의 vertex와 material을 읽을 위치와 맞은 곳의 UV
+struct TriangleUV
+{
+    float2 vertex0;
+    float2 vertex1;
+    float2 vertex2;
+};
+
+// ray가 맞은 triangle의 vertex와 material을 읽을 위치, 세 vertex의 UV와 맞은 곳의 UV
 struct HitTriangle
 {
     // SceneBuffers에서 triangle이 속한 model의 data buffer 위치
@@ -81,6 +88,8 @@ struct HitTriangle
     uint3 vertexAddresses;
     // 맞은 곳에서 세 vertex의 값을 섞는 비율
     float3 weights;
+    TriangleUV triangleUV0;
+    TriangleUV triangleUV1;
     float2 uv0;
     float2 uv1;
 };
@@ -99,11 +108,18 @@ uint3 LoadTriangleIndices(ByteAddressBuffer data, BLASGeometry geometry, uint pr
     return uint3(words.x >> 16, words.y & 0xFFFF, words.y >> 16);
 }
 
-float2 InterpolateUV(ByteAddressBuffer data, uint3 vertexAddresses, uint offset, float3 weights)
+TriangleUV LoadTriangleUV(ByteAddressBuffer data, uint3 vertexAddresses, uint offset)
 {
-    return data.Load<float2>(vertexAddresses.x + offset) * weights.x
-        + data.Load<float2>(vertexAddresses.y + offset) * weights.y
-        + data.Load<float2>(vertexAddresses.z + offset) * weights.z;
+    TriangleUV uv;
+    uv.vertex0 = data.Load<float2>(vertexAddresses.x + offset);
+    uv.vertex1 = data.Load<float2>(vertexAddresses.y + offset);
+    uv.vertex2 = data.Load<float2>(vertexAddresses.z + offset);
+    return uv;
+}
+
+float2 InterpolateUV(TriangleUV uv, float3 weights)
+{
+    return uv.vertex0 * weights.x + uv.vertex1 * weights.y + uv.vertex2 * weights.z;
 }
 
 // committed hit와 traversal 중의 candidate가 같은 값으로 triangle을 가리키므로 둘 다 이 함수로 읽는다.
@@ -124,8 +140,14 @@ HitTriangle GetHitTriangle(uint instanceIndex, uint geometryIndex, uint primitiv
     hitTriangle.weights = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
 
     // raster처럼 UV1이 없는 vertex는 모든 texture에 UV0을 쓴다.
-    hitTriangle.uv0 = geometry.uv0Offset != 0 ? InterpolateUV(data, hitTriangle.vertexAddresses, geometry.uv0Offset, hitTriangle.weights) : float2(0.0, 0.0);
-    hitTriangle.uv1 = geometry.uv1Offset != 0 ? InterpolateUV(data, hitTriangle.vertexAddresses, geometry.uv1Offset, hitTriangle.weights) : hitTriangle.uv0;
+    hitTriangle.triangleUV0 = (TriangleUV)0;
+    if (geometry.uv0Offset != 0)
+        hitTriangle.triangleUV0 = LoadTriangleUV(data, hitTriangle.vertexAddresses, geometry.uv0Offset);
+    hitTriangle.triangleUV1 = hitTriangle.triangleUV0;
+    if (geometry.uv1Offset != 0)
+        hitTriangle.triangleUV1 = LoadTriangleUV(data, hitTriangle.vertexAddresses, geometry.uv1Offset);
+    hitTriangle.uv0 = InterpolateUV(hitTriangle.triangleUV0, hitTriangle.weights);
+    hitTriangle.uv1 = InterpolateUV(hitTriangle.triangleUV1, hitTriangle.weights);
     return hitTriangle;
 }
 
