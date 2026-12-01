@@ -64,6 +64,9 @@ namespace Renderer
     void Shutdown(void);
 
     uint8_t GetPSO(uint16_t psoFlags);
+    void SetIBLTextures(TextureRef diffuseIBL, TextureRef specularIBL);
+    void SetIBLBias(float LODBias);
+    void SetIBLIntensity(float intensity);
     void UpdateGlobalDescriptors(void);
     // ShadeOpaqueSurfaces와 TransparentPS가 pixel의 radiance에 더하는 간접광의 반사 (t18)를 정한다. radiance는 render target과 같은 크기이고, pixel마다 그 pixel이
     // 보는 면이 camera 쪽으로 반사하는 radiance (cd/m²)를 rgb에 담는다. nullptr이면 더하지 않는다.
@@ -78,6 +81,7 @@ namespace Renderer
         float probeAboveRoughness = 0.0f;
     };
     void SetIndirectSpecular(const IndirectSpecular& specular);
+    void SetImageBasedLighting(const ColorBuffer* occlusion);
     enum class ShadingOutput { kLit, kIndirectIrradiance, kIndirectRadiance, kIndirectSpecularRadiance };
     void SetShadingOutput(ShadingOutput output);
     void ShadeOpaqueSurfaces(ComputeContext& context, const Math::BaseCamera& camera, const GlobalConstants& globals, const RaytracingScene& scene,

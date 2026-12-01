@@ -8,6 +8,13 @@
 #include "Core/Shaders/SpecularDemodulation.hlsli"
 #include "Core/Shaders/SpecularRoughnessThresholds.hlsli"
 
+struct ImageBasedLighting
+{
+    float intensity;
+    float radianceMipRange;
+    float radianceMipBias;
+};
+
 cbuffer Constants : register(b0)
 {
     float4x4 ShadowMatrix;
@@ -20,6 +27,7 @@ cbuffer Constants : register(b0)
     SceneLights Lights;
     IrradianceProbeGrid Probes;
     SpecularRoughnessThresholds IndirectSpecularThresholds;
+    ImageBasedLighting IBL;
 }
 
 static const uint kShadingOutputLit = 0;
@@ -30,18 +38,36 @@ static const uint kShadingOutputIndirectSpecularRadiance = 3;
 static const uint kIndirectIrradianceNone = 0;
 static const uint kProbesIndirectIrradiance = 1;
 static const uint kScreenIndirectIrradiance = 2;
+static const uint kImageBasedIndirectIrradiance = 3;
 
 Texture2D<float> ShadowMap : register(t6);
 Texture2D<float3> IndirectRadiance : register(t7);
 Texture2D<float4> ProbesIndirectIrradiance : register(t8);
 Texture2D<float3> ScreenIndirectIrradiance : register(t9);
 Texture2D<float3> DemodulatedTracedSpecularRadiance : register(t10);
+Texture2D<float> ImageBasedLightOcclusion : register(t11);
+TextureCube<float3> IrradianceCube : register(t12);
+TextureCube<float3> RadianceCube : register(t13);
 RWTexture2D<float3> SceneColor : register(u0);
 SamplerComparisonState ShadowMapSampler : register(s0);
 SamplerState LinearClamp : register(s1);
 
+float GetImageBasedLightScale(uint2 pixel)
+{
+    return IBL.intensity * ImageBasedLightOcclusion[pixel];
+}
+
+float3 GetImageBasedSpecularRadiance(RasterSurface surface, GltfBrdfInput brdf, uint2 pixel)
+{
+    const float mip = surface.roughness * IBL.radianceMipRange + IBL.radianceMipBias;
+    const float3 radiance = RadianceCube.SampleLevel(LinearClamp, reflect(-brdf.view, brdf.normal), mip);
+    return GetImageBasedLightScale(pixel) * GetGltfSpecularAlbedo(brdf) * radiance;
+}
+
 float3 GetIndirectIrradiance(RasterSurface surface, uint2 pixel)
 {
+    if (IndirectIrradianceSource == kImageBasedIndirectIrradiance)
+        return GetImageBasedLightScale(pixel) * IrradianceCube.SampleLevel(LinearClamp, surface.shadingNormal, 0.0);
     if (IndirectIrradianceSource == kScreenIndirectIrradiance)
         return ScreenIndirectIrradiance[pixel];
     if (IndirectIrradianceSource == kProbesIndirectIrradiance)
@@ -51,6 +77,8 @@ float3 GetIndirectIrradiance(RasterSurface surface, uint2 pixel)
 
 float3 GetIndirectSpecularRadiance(RasterSurface surface, GltfBrdfInput brdf, float3 irradiance, uint2 pixel)
 {
+    if (IndirectIrradianceSource == kImageBasedIndirectIrradiance)
+        return GetImageBasedSpecularRadiance(surface, brdf, pixel);
     if (!HasIndirectSpecular)
         return 0.0;
     const float3 tracedRadiance = GetSpecularDemodulationAlbedo(brdf) * DemodulatedTracedSpecularRadiance[pixel];

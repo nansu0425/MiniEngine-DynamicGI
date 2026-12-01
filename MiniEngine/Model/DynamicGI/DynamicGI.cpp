@@ -19,7 +19,9 @@
 #include "Model/Raytracing/RaytracingScene.h"
 #include "Model/Renderer/Renderer.h"
 #include "Core/Graphics/Command/CommandContext.h"
+#include "Core/Graphics/Resource/BufferManager.h"
 #include "Core/Graphics/Resource/ColorBuffer.h"
+#include "Core/Effects/SSAO/SSAO.h"
 #include "Core/UI/ImGuiLayer.h"
 
 #include <imgui.h>
@@ -40,6 +42,7 @@ namespace
         kOff,
         kPathTraced,
         kProbe,
+        kImageBased,
     };
 
     struct Settings
@@ -94,9 +97,9 @@ namespace
     std::optional<uint32_t> s_HoveredRay;
     std::optional<SelectedRay> s_SelectedRay;
 
-    bool IsIndirectOn(void)
+    bool UsesDynamicGI(void)
     {
-        return s_Settings.indirect != Source::kOff;
+        return s_Settings.indirect == Source::kPathTraced || s_Settings.indirect == Source::kProbe;
     }
 
     bool ExceedsProbeLimit(std::span<const ProbeLighting::Volume> volumes)
@@ -354,7 +357,7 @@ namespace
     constexpr float kMinInspectLabelScale = 1.0f;
     constexpr float kMaxInspectLabelScale = 4.0f;
     // Source의 순서이고, user.ini의 저장과 settings 명령이 이 이름으로 읽고 쓴다.
-    const char* kSourceNames[] = { "Off", "Path Traced", "Probe" };
+    const char* kSourceNames[] = { "Off", "Path Traced", "Probe", "IBL" };
     const char* kViewNames[] = { "Lit", "Indirect Irradiance", "Indirect Radiance", "Indirect Specular" };
     const char* kRaySampleColorNames[] = { "Distance", "Kind", "Contribution" };
     constexpr size_t kNumListedRays = 16;
@@ -605,7 +608,8 @@ namespace
             s_Settings.indirect = (Source)indirect;
         ImGui::SetItemTooltip("How the raster finds the light reflected from indirect light at the surface it samples. "
             "Path Traced accumulates it over frames with the whole glTF BRDF. Probe interpolates the irradiance of a probe grid updated every frame "
-            "and reflects it with the diffuse lobe only.");
+            "and reflects it with the diffuse lobe only. IBL reflects the irradiance and radiance cube maps of the Environment of Engine Tuning "
+            "with the glTF BRDF, as the original MiniEngine did, darkened by SSAO and scaled by IBL Intensity.");
 
         ShowViewCombo();
 
@@ -1269,11 +1273,18 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
     ColorBuffer* probesIndirectIrradiance = nullptr;
     ColorBuffer* screenIndirectIrradiance = nullptr;
     Renderer::IndirectSpecular indirectSpecular;
+    ColorBuffer* imageBasedLightOcclusion = nullptr;
     s_Scene = &inputs.scene;
     const std::vector<ProbeLighting::Volume> sceneVolumes = ListDynamicGIVolumes();
     if (sceneVolumes.empty() || ExceedsProbeLimit(sceneVolumes))
         ProbeLighting::Reset();
-    if (IsIndirectOn())
+    if (s_Settings.indirect == Source::kImageBased)
+    {
+        SSAO::Render(context.GetGraphicsContext(), inputs.camera);
+        imageBasedLightOcclusion = &g_SSAOFullScreen;
+        context.TransitionResource(*imageBasedLightOcclusion, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    }
+    else if (UsesDynamicGI())
     {
         ScopedTimer _prof(kPipelineScope, context);
         if (s_Settings.indirect == Source::kPathTraced)
@@ -1316,6 +1327,7 @@ void DynamicGI::Update(ComputeContext& context, const GIFrameInputs& inputs, uin
     Renderer::SetProbesIndirectIrradiance(probesIndirectIrradiance, ProbeLighting::GetProbes().volumes.volumes[0].grid);
     Renderer::SetScreenIndirectIrradiance(screenIndirectIrradiance);
     Renderer::SetIndirectSpecular(indirectSpecular);
+    Renderer::SetImageBasedLighting(imageBasedLightOcclusion);
     Renderer::SetShadingOutput(s_Settings.view);
 }
 

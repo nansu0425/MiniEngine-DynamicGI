@@ -66,6 +66,11 @@ namespace Renderer
     DescriptorHeap s_SamplerHeap;
     std::vector<GraphicsPSO> sm_PSOs;
 
+    TextureRef s_RadianceCubeMap;
+    TextureRef s_IrradianceCubeMap;
+    float s_SpecularIBLRange = 0.0f;
+    float s_SpecularIBLBias = 0.0f;
+    float s_IBLIntensity = 1.0f;
     uint32_t g_SSAOFullScreenID;
     uint32_t g_ShadowBufferID;
 
@@ -84,6 +89,7 @@ namespace Renderer
     IrradianceProbeGrid s_ProbesIndirectIrradianceGrid = {};
     const ColorBuffer* s_ScreenIndirectIrradiance = nullptr;
     Renderer::IndirectSpecular s_IndirectSpecular;
+    const ColorBuffer* s_ImageBasedLightOcclusion = nullptr;
     Renderer::ShadingOutput s_ShadingOutput = Renderer::ShadingOutput::kLit;
 }
 
@@ -100,10 +106,12 @@ namespace
         return (uint32_t)cull * kNumShadowTemplates + shadowTemplate;
     }
 
-    enum IndirectIrradianceSource { kIndirectIrradianceNone, kProbesIndirectIrradiance, kScreenIndirectIrradiance };
+    enum IndirectIrradianceSource { kIndirectIrradianceNone, kProbesIndirectIrradiance, kScreenIndirectIrradiance, kImageBasedIndirectIrradiance };
 
     uint32_t GetIndirectIrradianceSource(void)
     {
+        if (s_ImageBasedLightOcclusion != nullptr)
+            return kImageBasedIndirectIrradiance;
         if (s_ScreenIndirectIrradiance != nullptr)
             return kScreenIndirectIrradiance;
         return s_ProbesIndirectIrradiance != nullptr ? kProbesIndirectIrradiance : kIndirectIrradianceNone;
@@ -114,7 +122,7 @@ namespace
     RootSignature s_OpaqueShadingRootSig;
     ComputePSO s_OpaqueShadingPSO(L"Renderer: Opaque Shading PSO");
 
-    const uint32_t kNumOpaqueShadingInputs = kNumGBufferTargets + 5;
+    const uint32_t kNumOpaqueShadingInputs = kNumGBufferTargets + 8;
     SceneHeapTable s_OpaqueShadingInputs;
     SceneHeapTable s_OpaqueShadingOutput;
 
@@ -127,6 +135,25 @@ namespace
         }
         const Texture& black = GetDefaultTextureResource(kBlackOpaque2D);
         s_OpaqueShadingInputs.PointTo(slot, black, black.GetSRV());
+    }
+
+    void PointToCubeMapInput(uint32_t slot, const TextureRef& cubeMap)
+    {
+        const Texture& texture = cubeMap.IsValid() ? *cubeMap.Get() : GetDefaultTextureResource(kBlackCubeMap);
+        s_OpaqueShadingInputs.PointTo(slot, texture, texture.GetSRV());
+    }
+
+    struct alignas(16) ImageBasedLightingConstants
+    {
+        float intensity;
+        float radianceMipRange;
+        float radianceMipBias;
+    };
+
+    ImageBasedLightingConstants DescribeImageBasedLighting(void)
+    {
+        const float bias = Min(s_SpecularIBLBias, s_SpecularIBLRange);
+        return { s_IBLIntensity, s_SpecularIBLRange - bias, bias };
     }
 
     __declspec(align(16)) struct OpaqueShadingConstants
@@ -142,6 +169,7 @@ namespace
         IrradianceProbeGrid Probes;
         float TraceBelowRoughness;
         float ProbeAboveRoughness;
+        ImageBasedLightingConstants IBL;
     };
 }
 
@@ -383,6 +411,38 @@ void Renderer::SetIndirectSpecular(const IndirectSpecular& specular)
     s_IndirectSpecular = specular;
 }
 
+void Renderer::SetImageBasedLighting(const ColorBuffer* occlusion)
+{
+    if (occlusion != s_ImageBasedLightOcclusion)
+        g_CommandManager.IdleGPU();
+    s_ImageBasedLightOcclusion = occlusion;
+}
+
+void Renderer::SetIBLTextures(TextureRef diffuseIBL, TextureRef specularIBL)
+{
+    g_CommandManager.IdleGPU();
+    s_RadianceCubeMap = specularIBL;
+    s_IrradianceCubeMap = diffuseIBL;
+
+    s_SpecularIBLRange = 0.0f;
+    if (s_RadianceCubeMap.IsValid())
+    {
+        ID3D12Resource* texRes = const_cast<ID3D12Resource*>(s_RadianceCubeMap.Get()->GetResource());
+        const D3D12_RESOURCE_DESC& texDesc = texRes->GetDesc();
+        s_SpecularIBLRange = Max(0.0f, (float)texDesc.MipLevels - 1);
+    }
+}
+
+void Renderer::SetIBLBias(float LODBias)
+{
+    s_SpecularIBLBias = LODBias;
+}
+
+void Renderer::SetIBLIntensity(float intensity)
+{
+    s_IBLIntensity = intensity;
+}
+
 void Renderer::SetShadingOutput(ShadingOutput output)
 {
     s_ShadingOutput = output;
@@ -390,6 +450,8 @@ void Renderer::SetShadingOutput(ShadingOutput output)
 
 void Renderer::Shutdown(void)
 {
+    s_RadianceCubeMap = nullptr;
+    s_IrradianceCubeMap = nullptr;
     Lighting::Shutdown();
     TextureManager::Shutdown();
     s_TextureHeap.Destroy();
@@ -577,6 +639,7 @@ void Renderer::ShadeOpaqueSurfaces(ComputeContext& context, const BaseCamera& ca
     constants.HasIndirectSpecular = s_IndirectSpecular.demodulatedTracedRadiance != nullptr;
     constants.TraceBelowRoughness = s_IndirectSpecular.traceBelowRoughness;
     constants.ProbeAboveRoughness = s_IndirectSpecular.probeAboveRoughness;
+    constants.IBL = DescribeImageBasedLighting();
 
     const D3D12_RESOURCE_STATES shaderResource = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     for (uint32_t i = 0; i < kNumGBufferTargets; ++i)
@@ -591,6 +654,9 @@ void Renderer::ShadeOpaqueSurfaces(ComputeContext& context, const BaseCamera& ca
     PointToOptionalInput(kNumGBufferTargets + 2, s_ProbesIndirectIrradiance);
     PointToOptionalInput(kNumGBufferTargets + 3, s_ScreenIndirectIrradiance);
     PointToOptionalInput(kNumGBufferTargets + 4, s_IndirectSpecular.demodulatedTracedRadiance);
+    PointToOptionalInput(kNumGBufferTargets + 5, s_ImageBasedLightOcclusion);
+    PointToCubeMapInput(kNumGBufferTargets + 6, s_IrradianceCubeMap);
+    PointToCubeMapInput(kNumGBufferTargets + 7, s_RadianceCubeMap);
     context.TransitionResource(sceneColor, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     s_OpaqueShadingOutput.PointTo(0, sceneColor, sceneColor.GetUAV());
 

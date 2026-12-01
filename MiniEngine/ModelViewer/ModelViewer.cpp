@@ -885,6 +885,79 @@ void ModelViewer::RegisterSceneCommand(void)
     });
 }
 
+void ChangeIBLSet(EngineVar::ActionType);
+void ChangeIBLBias(EngineVar::ActionType);
+void ChangeIBLIntensity(EngineVar::ActionType);
+
+DynamicEnumVar g_IBLSet("Viewer/Lighting/Environment", ChangeIBLSet);
+std::vector<std::pair<TextureRef, TextureRef>> g_IBLTextures;
+NumVar g_IBLBias("Viewer/Lighting/Gloss Reduction", 2.0f, 0.0f, 10.0f, 1.0f, ChangeIBLBias);
+NumVar g_IBLIntensity("Viewer/Lighting/IBL Intensity", 1.0f, 0.0f, 1000.0f, 0.1f, ChangeIBLIntensity);
+
+void ChangeIBLSet(EngineVar::ActionType)
+{
+    int setIdx = g_IBLSet - 1;
+    if (setIdx < 0)
+    {
+        Renderer::SetIBLTextures(nullptr, nullptr);
+    }
+    else
+    {
+        auto texturePair = g_IBLTextures[setIdx];
+        Renderer::SetIBLTextures(texturePair.first, texturePair.second);
+    }
+}
+
+void ChangeIBLBias(EngineVar::ActionType)
+{
+    Renderer::SetIBLBias(g_IBLBias);
+}
+
+void ChangeIBLIntensity(EngineVar::ActionType)
+{
+    Renderer::SetIBLIntensity(g_IBLIntensity);
+}
+
+void LoadIBLTextures()
+{
+    Utility::Printf("Loading IBL environment maps\n");
+
+    WIN32_FIND_DATA ffd;
+    HANDLE hFind = FindFirstFile(L"Textures/*_diffuseIBL.dds", &ffd);
+
+    g_IBLSet.AddEnum(L"None");
+
+    if (hFind != INVALID_HANDLE_VALUE) do
+    {
+        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+
+       std::wstring diffuseFile = ffd.cFileName;
+       std::wstring baseFile = diffuseFile;
+       baseFile.resize(baseFile.rfind(L"_diffuseIBL.dds"));
+       std::wstring specularFile = baseFile + L"_specularIBL.dds";
+
+       TextureRef diffuseTex = TextureManager::LoadDDSFromFile(L"Textures/" + diffuseFile);
+       if (diffuseTex.IsValid())
+       {
+           TextureRef specularTex = TextureManager::LoadDDSFromFile(L"Textures/" + specularFile);
+           if (specularTex.IsValid())
+           {
+               g_IBLSet.AddEnum(baseFile);
+               g_IBLTextures.push_back(std::make_pair(diffuseTex, specularTex));
+           }
+       }
+    }
+    while (FindNextFile(hFind, &ffd) != 0);
+
+    FindClose(hFind);
+
+    Utility::Printf("Found %u IBL environment map sets\n", g_IBLTextures.size());
+
+    if (g_IBLTextures.size() > 0)
+        g_IBLSet.Increment();
+}
+
 // state의 renderer. scene 을 오가도 scene texture descriptor heap의 사용량이 늘지 않는지 harness가 본다 (ModelViewer::m_Models).
 ControlChannel::Fields DescribeRenderer(void)
 {
@@ -906,6 +979,10 @@ void ModelViewer::Startup( void )
     RaytracingView::Initialize();
     RayPick::Initialize();
     DynamicGI::Initialize();
+
+    LoadIBLTextures();
+    Renderer::SetIBLBias(g_IBLBias);
+    Renderer::SetIBLIntensity(g_IBLIntensity);
 
     uint32_t rebuildValue;
     if (CommandLineArgs::GetInteger(L"rebuild", rebuildValue))
@@ -991,6 +1068,8 @@ void ModelViewer::Cleanup( void )
     m_RaytracingScene.Destroy();
     m_ModelInst = nullptr;
     m_Models.clear();
+
+    g_IBLTextures.clear();
 
 #ifdef LEGACY_RENDERER
     Sponza::Cleanup();
