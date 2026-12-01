@@ -152,13 +152,25 @@ HitTriangle GetHitTriangle(uint instanceIndex, uint geometryIndex, uint primitiv
 }
 
 // glTF spec과 다르다: sampler의 minFilter가 mipmap mode면 footprint에 맞는 mip을 읽어야 하지만 (Specification.adoc:2456, :2476-2482)
-// ray에는 화면 미분이 없어 맞은 곳의 footprint를 모르므로, 가장 선명한 mip 0을 읽는다.
+// ray에는 화면 미분이 없어, 맞은 곳의 footprint를 모르는 ray는 가장 선명한 mip 0을 읽는다.
 static const float kSharpestTextureLod = 0.0;
+
+bool ReadsUV1(MaterialConstants material, uint texture)
+{
+    return ((material.flags >> texture) & 1) != 0;
+}
+
+uint2 GetMaterialTextureSize(HitTriangle hitTriangle, uint texture)
+{
+    uint2 size;
+    SceneTextures[NonUniformResourceIndex(hitTriangle.geometry.textures + texture)].GetDimensions(size.x, size.y);
+    return size;
+}
 
 // lod는 읽을 mip이다.
 float4 SampleMaterialTexture(HitTriangle hitTriangle, uint texture, float lod)
 {
-    const float2 uv = ((hitTriangle.material.flags >> texture) & 1) != 0 ? hitTriangle.uv1 : hitTriangle.uv0;
+    const float2 uv = ReadsUV1(hitTriangle.material, texture) ? hitTriangle.uv1 : hitTriangle.uv0;
     return SceneTextures[NonUniformResourceIndex(hitTriangle.geometry.textures + texture)]
         .SampleLevel(SceneSamplers[NonUniformResourceIndex(hitTriangle.geometry.samplers + texture)], uv, lod);
 }

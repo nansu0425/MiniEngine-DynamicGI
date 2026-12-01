@@ -42,7 +42,7 @@ float3 TraceIncomingRadiance(RayDesc ray, inout Random random)
         if (!TraceClosestHit(ray, kCullSingleSidedBackFaces, rayHit))
             return radiance + throughput * Lights.sceneLights.skyRadiance;
 
-        const HitSurface surface = GetHitSurface(rayHit, kSharpestTextureLod);
+        const HitSurface surface = GetHitSurface(rayHit, MakeSharpestHitRayCone());
         const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -ray.Direction);
         radiance += throughput * (surface.emissive + ReflectDirectionalLight(surface, brdf) + ReflectLocalLights(surface, brdf, Lights.sceneLights));
 

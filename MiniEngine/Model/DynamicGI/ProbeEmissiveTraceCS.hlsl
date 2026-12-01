@@ -29,7 +29,7 @@ float4 TraceEmissiveSample(float3 origin, EmissivePoint emissivePoint)
     if (!TraceClosestHit(ray, RAY_FLAG_NONE, hit) || HitsSingleSidedBackFace(hit) || !HitsEmissiveTriangle(hit, emissivePoint.source))
         return float4(0.0, 0.0, 0.0, distance);
 
-    const HitSurface surface = GetHitSurface(hit, kSharpestTextureLod);
+    const HitSurface surface = GetHitSurface(hit, MakeSharpestHitRayCone());
     const float cosine = max(0.0, dot(surface.geometryNormal, -ray.Direction));
     return float4(surface.emissive * cosine / (distance * distance * emissivePoint.areaPdf), distance);
 }

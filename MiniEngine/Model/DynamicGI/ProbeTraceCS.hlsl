@@ -57,7 +57,7 @@ ProbeRaySample TraceProbeRay(ProbeEmissiveSampling emissiveSampling, float3 orig
         return sample;
     }
 
-    const HitSurface surface = GetHitSurface(rayHit, kSharpestTextureLod);
+    const HitSurface surface = GetHitSurface(rayHit, MakeSharpestHitRayCone());
     const GltfBrdfInput brdf = MakeGltfBrdfInput(surface.baseColor.rgb, surface.metallic, surface.roughness, surface.shadingNormal, -direction);
     const ProbeIrradianceLookup probes = GetProbeIrradianceLookupOfPoint(surface.position);
     const float directionalLightVisibility = GetHitDirectionalLightVisibility(surface, Lights, ShadowMap, ShadowMapSampler);

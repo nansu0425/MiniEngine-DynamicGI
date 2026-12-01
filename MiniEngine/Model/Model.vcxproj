@@ -164,6 +164,7 @@
     <None Include="Renderer\GBufferTextures.hlsli" />
     <None Include="Raytracing\RaytracingScene.hlsli" />
     <None Include="Raytracing\HitSurface.hlsli" />
+    <None Include="Raytracing\HitTextureLod.hlsli" />
     <None Include="Raytracing\SurfaceRayOrigin.hlsli" />
     <None Include="Raytracing\SurfaceRay.hlsli" />
     <None Include="Raytracing\RayHitDistance.hlsli" />

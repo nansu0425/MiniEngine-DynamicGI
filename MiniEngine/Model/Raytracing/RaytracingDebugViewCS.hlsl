@@ -99,7 +99,7 @@ bool DescribeLightRay(HitSurface surface, out RayDesc ray)
 float3 LightVisibilityColor(RayHit hit)
 {
     RayDesc ray;
-    if (!DescribeLightRay(GetHitSurface(hit, kSharpestTextureLod), ray))
+    if (!DescribeLightRay(GetHitSurface(hit, MakeSharpestHitRayCone()), ray))
         return 0.0;
     return IsOccluded(ray, DebugViewRayFlags()) ? 0.0 : 1.0;
 }
@@ -110,7 +110,7 @@ float3 LightVisibilityColor(RayHit hit)
 float3 LightCullingDifferenceColor(RayHit hit)
 {
     RayDesc ray;
-    if (!DescribeLightRay(GetHitSurface(hit, kSharpestTextureLod), ray))
+    if (!DescribeLightRay(GetHitSurface(hit, MakeSharpestHitRayCone()), ray))
         return 0.0;
 
     const bool occludedWithCulling = IsOccluded(ray, kCullSingleSidedBackFaces);
@@ -131,7 +131,7 @@ float3 HitColor(RayHit hit)
         return LightVisibilityColor(hit);
     if (View == kLightCullingDifference)
         return LightCullingDifferenceColor(hit);
-    return SurfaceColor(GetHitSurface(hit, kSharpestTextureLod));
+    return SurfaceColor(GetHitSurface(hit, MakeSharpestHitRayCone()));
 }
 
 [numthreads(8, 8, 1)]

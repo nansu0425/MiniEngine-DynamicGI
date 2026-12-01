@@ -2,6 +2,7 @@
 #define __HIT_SURFACE_HLSLI__
 
 #include "Core/Shaders/NormalTexture.hlsli"
+#include "Model/Raytracing/HitTextureLod.hlsli"
 #include "Model/Raytracing/RaytracingScene.hlsli"
 
 // ray가 맞은 곳의 surface
@@ -42,8 +43,8 @@ float3 ObjectToWorldNormal(RayHit hit, float3 normal)
     return normalize(mul(normal, (float3x3)hit.worldToObject));
 }
 
-// textureLod는 material texture를 읽는 mip이다.
-HitSurface GetHitSurface(RayHit hit, float textureLod)
+// cone은 material texture를 읽는 mip을 정한다.
+HitSurface GetHitSurface(RayHit hit, HitRayCone cone)
 {
     const HitTriangle hitTriangle = GetHitTriangle(hit.instanceIndex, hit.geometryIndex, hit.primitiveIndex, hit.barycentrics);
     const BLASGeometry geometry = hitTriangle.geometry;
@@ -60,11 +61,15 @@ HitSurface GetHitSurface(RayHit hit, float textureLod)
     surface.position = mul(hit.objectToWorld, float4(p0 * weights.x + p1 * weights.y + p2 * weights.z, 1.0));
     surface.uv0 = hitTriangle.uv0;
 
-    surface.baseColor = material.baseColorFactor * SampleMaterialTexture(hitTriangle, kBaseColorTexture, textureLod);
-    const float2 metallicRoughness = float2(material.metallicFactor, material.roughnessFactor) * SampleMaterialTexture(hitTriangle, kMetallicRoughnessTexture, textureLod).bg;
+    const float3 worldEdge1 = mul((float3x3)hit.objectToWorld, p1 - p0);
+    const float3 worldEdge2 = mul((float3x3)hit.objectToWorld, p2 - p0);
+    const HitTextureFootprint footprint = MeasureHitTextureFootprint(cone, cross(worldEdge1, worldEdge2));
+
+    surface.baseColor = material.baseColorFactor * SampleFilteredMaterialTexture(hitTriangle, kBaseColorTexture, footprint);
+    const float2 metallicRoughness = float2(material.metallicFactor, material.roughnessFactor) * SampleFilteredMaterialTexture(hitTriangle, kMetallicRoughnessTexture, footprint).bg;
     surface.metallic = metallicRoughness.x;
     surface.roughness = metallicRoughness.y;
-    surface.emissive = material.emissiveFactor * SampleMaterialTexture(hitTriangle, kEmissiveTexture, textureLod).rgb;
+    surface.emissive = material.emissiveFactor * SampleFilteredMaterialTexture(hitTriangle, kEmissiveTexture, footprint).rgb;
 
     const float3 vertexNormal = ObjectToWorldNormal(hit, InterpolateNormal(data, vertexAddresses, geometry.normalOffset, weights));
     float3 normal = vertexNormal;
@@ -74,7 +79,7 @@ HitSurface GetHitSurface(RayHit hit, float textureLod)
         const float4 tangent = InterpolateTangent(data, vertexAddresses, geometry.tangentOffset, weights);
         // tangent는 면 위의 방향이므로 normal과 달리 objectToWorld로 옮긴다.
         const float4 worldTangent = float4(mul((float3x3)hit.objectToWorld, tangent.xyz), tangent.w);
-        const float3 normalTextureValue = SampleMaterialTexture(hitTriangle, kNormalTexture, textureLod).xyz;
+        const float3 normalTextureValue = SampleFilteredMaterialTexture(hitTriangle, kNormalTexture, footprint).xyz;
         normal = normalize(GetNormalTextureNormal(normal, worldTangent, normalTextureValue, material.normalTextureScale));
     }
 
