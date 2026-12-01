@@ -1185,6 +1185,7 @@ void DynamicGI::Initialize(void)
     TextureViewer::AddTexture("Selected Probe Guide", SelectedProbeTextures::GetGuide(), {
         .describeTexel = DescribeSelectedProbeGuideTexel,
     });
+    TextureViewer::AddTexture("Selected Probe Irradiance", SelectedProbeTextures::GetIrradiance());
     TextureViewer::AddTexture("Probe Weighted Ray Directions", probes.weightedRayDirections, {
         .markedRowName = "Selected Probe",
         .findMarkedRow = GetSelectedProbe,
@@ -1363,7 +1364,7 @@ void DynamicGI::DrawProbes(GraphicsContext& context, const Math::Camera& camera,
 {
     ScopedTimer _prof(kProbeViewsScope, context);
     const std::vector<ProbeLighting::Volume> probeVolumes = ListProbeVolumes();
-    SelectedProbeTextures::Update(context.GetComputeContext(), ProbeLighting::GetProbes().guide, !probeVolumes.empty() ? GetSelectedProbe() : std::nullopt);
+    SelectedProbeTextures::Update(context.GetComputeContext(), ProbeLighting::GetProbes(), !probeVolumes.empty() ? GetSelectedProbe() : std::nullopt);
 
     if (probeVolumes.empty() || !s_Settings.probeSpheres.show)
         return;
