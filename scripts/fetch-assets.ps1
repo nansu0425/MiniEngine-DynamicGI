@@ -77,8 +77,31 @@ $Archives = @(
     }
 )
 
-# Root 를 다 채운 뒤에만 쓰므로 받은 zip 의 sha256 과 함께 다 받았다는 것도 나타낸다.
-$ArchiveStampName = '.fetched-sha256'
+$FileSets = @(
+    @{
+        Files = @(
+            @{
+                Url = 'https://raw.githubusercontent.com/ErfanMo77/gltf-research-scenes/575161c31352adb0032801ac8d29d8169425ff60/scenes/living-room/gltf/living_room_core.gltf'
+                Sha256 = '250a464b35e01735785534e7b258fbfb3d572091815e00b8efec2db4b485660b'
+                Path = 'living_room_core.gltf'
+            },
+            @{
+                Url = 'https://media.githubusercontent.com/media/ErfanMo77/gltf-research-scenes/575161c31352adb0032801ac8d29d8169425ff60/scenes/living-room/gltf/living_room.bin'
+                Sha256 = 'edf48e690aa8d8455e9a5b08426315f80815c8b92217f7204f496e936a5ed1a3'
+                Path = 'living_room.bin'
+            }
+        )
+        Root = 'MiniEngine/ModelViewer/LivingRoomSource'
+        Convert = @{
+            Script = 'scripts/livingroom.py'
+            Source = 'living_room_core.gltf'
+            Scene = 'MiniEngine/ModelViewer/Scenes/LivingRoom.ini'
+        }
+    }
+)
+
+# Root 를 다 채운 뒤에만 쓰므로 받은 파일의 sha256 과 함께 다 받았다는 것도 나타낸다.
+$Sha256StampName = '.fetched-sha256'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
@@ -95,17 +118,23 @@ function Get-AbsentPaths($Source, $Folder) {
     return @($Source.Paths | Where-Object { -not (Test-Path ([System.IO.Path]::Combine($Folder, $_))) })
 }
 
-# zip 을 다 풀었는지 볼 Root 의 파일에는 Convert 가 읽는 Source 도 든다.
-function Get-AbsentArchivePaths($Archive, $Folder) {
-    $Paths = @($Archive.Paths)
-    if ($Archive.Convert) { $Paths += $Archive.Convert.Source }
+# 다 받았는지 볼 Root 의 파일에는 Convert 가 읽는 Source 도 든다.
+function Get-AbsentAssetPaths($Asset, $Folder) {
+    if ($Asset.Files) { $Paths = @($Asset.Files | ForEach-Object { $_.Path }) }
+    else { $Paths = @($Asset.Paths) }
+    if ($Asset.Convert) { $Paths += $Asset.Convert.Source }
     return Get-AbsentPaths @{ Paths = $Paths } $Folder
 }
 
-function Test-ArchiveFetched($Archive, $Destination) {
-    $Stamp = [System.IO.Path]::Combine($Destination, $ArchiveStampName)
-    if (-not (Test-Path $Stamp) -or (Get-Content -Raw $Stamp) -ne $Archive.Sha256) { return $false }
-    return (Get-AbsentArchivePaths $Archive $Destination).Count -eq 0
+function Get-Sha256Stamp($Asset) {
+    if ($Asset.Files) { return ($Asset.Files | ForEach-Object { $_.Sha256 }) -join "`n" }
+    return $Asset.Sha256
+}
+
+function Test-Sha256Fetched($Asset, $Destination) {
+    $Stamp = [System.IO.Path]::Combine($Destination, $Sha256StampName)
+    if (-not (Test-Path $Stamp) -or (Get-Content -Raw $Stamp) -ne (Get-Sha256Stamp $Asset)) { return $false }
+    return (Get-AbsentAssetPaths $Asset $Destination).Count -eq 0
 }
 
 function Test-CommitFetched($Source, $Destination) {
@@ -133,8 +162,8 @@ function Save-VerifiedDownload($Download, $OutFile, $Root) {
 }
 
 function Install-Sha256Fetched($Asset, $Partial, $Destination) {
-    Set-Content -NoNewline -Encoding ascii ([System.IO.Path]::Combine($Partial, $ArchiveStampName)) $Asset.Sha256
-    Install-Fetched $Partial $Destination $ArchiveStampName
+    Set-Content -NoNewline -Encoding ascii ([System.IO.Path]::Combine($Partial, $Sha256StampName)) (Get-Sha256Stamp $Asset)
+    Install-Fetched $Partial $Destination $Sha256StampName
 }
 
 function Convert-FetchedAsset($Asset, $Destination) {
@@ -197,7 +226,7 @@ foreach ($Source in $GitSources) {
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 foreach ($Archive in $Archives) {
     $Destination = [System.IO.Path]::Combine($RepoRoot, $Archive.Root)
-    if (-not $Force -and (Test-ArchiveFetched $Archive $Destination)) {
+    if (-not $Force -and (Test-Sha256Fetched $Archive $Destination)) {
         Write-Host "$($Archive.Root) already has the zip of sha256 $($Archive.Sha256). Use -Force to fetch again."
     }
     else {
@@ -209,7 +238,7 @@ foreach ($Archive in $Archives) {
             if (Test-Path $Partial) { Remove-Item -Recurse -Force $Partial }
             # ExtractToDirectory 는 Partial 밖을 가리키는 항목이 있으면 실패한다.
             [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $Partial)
-            $Absent = Get-AbsentArchivePaths $Archive $Partial
+            $Absent = Get-AbsentAssetPaths $Archive $Partial
             if ($Absent.Count) {
                 throw "$($Archive.Url) has no $($Absent -join ', ')"
             }
@@ -223,4 +252,33 @@ foreach ($Archive in $Archives) {
     }
 
     Convert-FetchedAsset $Archive $Destination
+}
+
+foreach ($FileSet in $FileSets) {
+    $Destination = [System.IO.Path]::Combine($RepoRoot, $FileSet.Root)
+    if (-not $Force -and (Test-Sha256Fetched $FileSet $Destination)) {
+        Write-Host "$($FileSet.Root) already has the files of the listed sha256. Use -Force to fetch again."
+    }
+    else {
+        $Partial = "$Destination.partial"
+        try {
+            if (Test-Path $Partial) { Remove-Item -Recurse -Force $Partial }
+            foreach ($File in $FileSet.Files) {
+                $OutFile = [System.IO.Path]::Combine($Partial, $File.Path)
+                New-Item -ItemType Directory -Force (Split-Path -Parent $OutFile) | Out-Null
+                Save-VerifiedDownload $File $OutFile $FileSet.Root
+            }
+            $Absent = Get-AbsentAssetPaths $FileSet $Partial
+            if ($Absent.Count) {
+                throw "The files of $($FileSet.Root) have no $($Absent -join ', ')"
+            }
+            Install-Sha256Fetched $FileSet $Partial $Destination
+            Write-Host "Fetched $($FileSet.Root) from the files of the listed sha256"
+        }
+        finally {
+            if (Test-Path $Partial) { Remove-Item -Recurse -Force $Partial }
+        }
+    }
+
+    Convert-FetchedAsset $FileSet $Destination
 }

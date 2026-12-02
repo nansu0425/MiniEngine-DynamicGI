@@ -28,11 +28,11 @@ __pycache__/
 /MiniEngine/ModelViewer/CornellBox/
 /MiniEngine/ModelViewer/SunTemple/
 /MiniEngine/ModelViewer/SunTempleScene/
+/MiniEngine/ModelViewer/LivingRoomSource/
+/MiniEngine/ModelViewer/LivingRoom/
 /MiniEngine/ModelViewer/*.partial/
 # fetch-assets.ps1 가 예전에 받던 옛 Sponza. 이제 쓰지 않으므로 지워도 된다.
 /MiniEngine/ModelViewer/Sponza/
-
-/MiniEngine/ModelViewer/LivingRoom/
 
 # scripts/fetch-references.ps1 가 받아 오는 reference repo
 /references/*
