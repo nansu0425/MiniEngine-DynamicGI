@@ -124,6 +124,28 @@ function Install-Fetched($Partial, $Destination, $Stamp) {
     Move-Item $Partial $Destination
 }
 
+function Save-VerifiedDownload($Download, $OutFile, $Root) {
+    Invoke-WebRequest -UseBasicParsing -Uri $Download.Url -OutFile $OutFile
+    $Hash = (Get-FileHash -Algorithm SHA256 $OutFile).Hash.ToLowerInvariant()
+    if ($Hash -ne $Download.Sha256) {
+        throw "$($Download.Url) has sha256 $Hash, not $($Download.Sha256). $Root is left as it was"
+    }
+}
+
+function Install-Sha256Fetched($Asset, $Partial, $Destination) {
+    Set-Content -NoNewline -Encoding ascii ([System.IO.Path]::Combine($Partial, $ArchiveStampName)) $Asset.Sha256
+    Install-Fetched $Partial $Destination $ArchiveStampName
+}
+
+function Convert-FetchedAsset($Asset, $Destination) {
+    $Convert = $Asset.Convert
+    if (-not $Convert) { return }
+    # 받은 파일을 읽으므로 -I 로 cwd 와 사용자 site 를 sys.path 에서 뺀다.
+    python -I ([System.IO.Path]::Combine($RepoRoot, $Convert.Script)) ([System.IO.Path]::Combine($Destination, $Convert.Source)) `
+        ([System.IO.Path]::Combine($RepoRoot, $Convert.Scene))
+    if ($LASTEXITCODE -ne 0) { throw "$($Convert.Script) failed with exit code $LASTEXITCODE" }
+}
+
 function Copy-Asset($From, $To) {
     if (Test-Path -PathType Leaf $From) {
         New-Item -ItemType Directory -Force (Split-Path -Parent $To) | Out-Null
@@ -182,11 +204,7 @@ foreach ($Archive in $Archives) {
         $Zip = Join-Path ([System.IO.Path]::GetTempPath()) ("minienginegi-assets-" + [guid]::NewGuid() + ".zip")
         $Partial = "$Destination.partial"
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri $Archive.Url -OutFile $Zip
-            $Hash = (Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLowerInvariant()
-            if ($Hash -ne $Archive.Sha256) {
-                throw "$($Archive.Url) has sha256 $Hash, not $($Archive.Sha256). $($Archive.Root) is left as it was"
-            }
+            Save-VerifiedDownload $Archive $Zip $Archive.Root
 
             if (Test-Path $Partial) { Remove-Item -Recurse -Force $Partial }
             # ExtractToDirectory 는 Partial 밖을 가리키는 항목이 있으면 실패한다.
@@ -195,8 +213,7 @@ foreach ($Archive in $Archives) {
             if ($Absent.Count) {
                 throw "$($Archive.Url) has no $($Absent -join ', ')"
             }
-            Set-Content -NoNewline -Encoding ascii ([System.IO.Path]::Combine($Partial, $ArchiveStampName)) $Archive.Sha256
-            Install-Fetched $Partial $Destination $ArchiveStampName
+            Install-Sha256Fetched $Archive $Partial $Destination
             Write-Host "Fetched $($Archive.Root) from the zip of sha256 $($Archive.Sha256)"
         }
         finally {
@@ -205,10 +222,5 @@ foreach ($Archive in $Archives) {
         }
     }
 
-    $Convert = $Archive.Convert
-    if (-not $Convert) { continue }
-    # 받은 파일을 읽으므로 -I 로 cwd 와 사용자 site 를 sys.path 에서 뺀다.
-    python -I ([System.IO.Path]::Combine($RepoRoot, $Convert.Script)) ([System.IO.Path]::Combine($Destination, $Convert.Source)) `
-        ([System.IO.Path]::Combine($RepoRoot, $Convert.Scene))
-    if ($LASTEXITCODE -ne 0) { throw "$($Convert.Script) failed with exit code $LASTEXITCODE" }
+    Convert-FetchedAsset $Archive $Destination
 }
