@@ -89,11 +89,11 @@ probe 마다 방향별 밝기 분포를 16x16 Guide Map 에 저장하고, guided
 
 아래는 probe 하나가 쏜 ray 다. 청록색 uniform ray 는 모든 방향으로 고르게 퍼지고, 주황색 guided ray 는 햇빛이 드는 밝은 방향으로 몰린다.
 
-![probe 하나의 uniform ray 와 guided ray](docs/images/readme/guided-ray-lines.jpg)
+<img src="docs/images/readme/guided-ray-lines.jpg" alt="probe 하나의 uniform ray 와 guided ray" width="480">
 
-Cornell box 에서 pixel 마다 frame 간 간접광 휘도의 상대 표준편차를 칠한 noise map 이다. ray 수가 같아도 guided ray 를 쓰면 흔들림의 평균이 0.0365 에서 0.0154 로 약 58% 줄어든다 ([측정 기록](docs/guided-ray-measurements.md)).
+Cornell box 에서 pixel 마다 frame 간 간접광 휘도의 상대 표준편차를 칠한 noise map 이다. ray 수가 같아도 guided ray 를 쓰면 흔들림의 평균이 0.0360 에서 0.0154 로 약 57% 줄어든다 ([측정 기록](docs/guided-ray-measurements.md)).
 
-![guided ray 유무의 noise map](docs/images/readme/guided-rays-noise.png)
+<img src="docs/images/readme/guided-rays-noise.png" alt="guided ray 유무의 noise map" width="600">
 
 ### Specular GI
 
