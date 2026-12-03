@@ -104,18 +104,29 @@ def format_row(today, code, machine, probes, split, summary):
             f'{summary["mean"]:.4f}', f'{summary["p90"]:.4f}']
 
 
+def lit_bounds(mask):
+    rows = np.flatnonzero(mask.any(axis=1))
+    columns = np.flatnonzero(mask.any(axis=0))
+    return slice(rows[0], rows[-1] + 1), slice(columns[0], columns[-1] + 1)
+
+
 def draw_noise_maps(maps, mask, summaries):
     font_manager.fontManager.addfont(FONT)
     plt.rcParams['font.family'] = font_manager.FontProperties(fname=FONT).get_name()
     color_max = float(np.percentile(maps[0][mask], 99))
-    figure, axes = plt.subplots(1, len(maps), figsize=(14, 4.6), dpi=150)
+    bounds = lit_bounds(mask)
+    lit = mask[bounds]
+    panel_width = 6.0
+    panel_height = panel_width * lit.shape[0] / lit.shape[1]
+    figure, axes = plt.subplots(1, len(maps), figsize=(panel_width * len(maps) + 1.2, panel_height + 0.9), dpi=150,
+                                layout='constrained')
     for axis, split, noise, summary in zip(axes, RAY_SPLITS, maps, summaries):
-        shown = np.where(mask, noise, np.nan)
+        shown = np.where(lit, noise[bounds], np.nan)
         image = axis.imshow(shown, cmap='magma', vmin=0.0, vmax=color_max)
-        axis.set_title(f'{split["label"]}\n평균 {summary["mean"]:.4f}', fontsize=13)
+        axis.set_title(f'{split["label"]}  (평균 {summary["mean"]:.4f})', fontsize=15)
         axis.axis('off')
-    colorbar = figure.colorbar(image, ax=axes, shrink=0.85)
-    colorbar.set_label('frame 간 휘도의 상대 표준편차', fontsize=12)
+    colorbar = figure.colorbar(image, ax=axes, shrink=0.9, pad=0.01)
+    colorbar.set_label('frame 간 휘도의 상대 표준편차', fontsize=13)
     IMAGE.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(IMAGE, bbox_inches='tight', facecolor='white')
     plt.close(figure)

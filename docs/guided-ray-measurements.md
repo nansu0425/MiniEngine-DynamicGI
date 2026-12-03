@@ -19,3 +19,5 @@ Guided ray 작업이 잰 값 중 다시 재면 바뀌거나 다시 재기 비싼
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-03 | 630b0d9+ | Profile | NVIDIA GeForce RTX 4060 Laptop GPU | 1920x1080 | 1024 | 256 | 0 | 32 | 0.0365 | 0.0744 |
 | 2026-12-03 | 630b0d9+ | Profile | NVIDIA GeForce RTX 4060 Laptop GPU | 1920x1080 | 1024 | 128 | 128 | 32 | 0.0154 | 0.0260 |
+| 2026-12-03 | 1a36dfd+ | Profile | NVIDIA GeForce RTX 4060 Laptop GPU | 1920x1080 | 1024 | 256 | 0 | 32 | 0.0360 | 0.0737 |
+| 2026-12-03 | 1a36dfd+ | Profile | NVIDIA GeForce RTX 4060 Laptop GPU | 1920x1080 | 1024 | 128 | 128 | 32 | 0.0154 | 0.0261 |
